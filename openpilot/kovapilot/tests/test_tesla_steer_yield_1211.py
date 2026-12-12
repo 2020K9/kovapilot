@@ -311,6 +311,10 @@ class TeslaLane:
     return self.frames(int(round(t / DT_MDL)), epas)
 
   def start_right(self):
+    # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:18:33 'A', 글 1581223724072439919): the start scene only,
+    # the nudge once the blind spot has been clear 3 s (BLINDSPOT_CLEAR_TIME; 'On steering input' is judged on this car now), asserts as before
+    # KOVA 2부c: 시작 장면만 — 측후방 3초 빈 뒤 밀기('조향 개입 시'도 judged), 쉼·붙듦 규칙 assert 그대로
+    self.seconds(3.0)
     self.blinker("right")
     assert self.frames(4)[-1][0] == LCS.preLaneChange
     rows = self.frames(4, RIGHT_NUDGE)
@@ -433,21 +437,29 @@ def test_without_the_pause_the_tesla_nudge_is_stock():
               for cs, lat, prob, eng, off in rows]
     assert run_sequence(rows_f, AutoLaneChange(car_params(False, "tesla"), mode=MODE_NUDGE)) == stock
   # the Tesla carstate nudge lane change without a pause: every model frame as the stock DesireHelper
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:18:33 'A', 글 1581223724072439919): the new behaviour,
+  # every model frame as the stock DesireHelper once the blind spot has been clear 3 s (wait 3.0), the nudge before that waits (wait 0.0)
+  # KOVA 2부c: 새 동작 — 측후방이 3초 비면 밀기 = 순정과 장마다 같음, 그 전엔 깜빡이 켠 채 기다림(이름 그대로)
   out = {}
-  for alc in (True, False):
-    t = TeslaLane(alc=alc)
-    t.blinker("right")
-    seq = t.frames(6) + t.frames(4, RIGHT_NUDGE) + t.seconds(1.0, RIGHT_HOLD)
-    t.lane_change_prob = 0.9
-    seq += t.seconds(1.0)
-    t.lane_change_prob = 0.0
-    seq += t.seconds(1.0)
-    t.blinker(None)
-    seq += t.seconds(0.5)
-    out[alc] = seq
-  assert out[True] == out[False]
-  assert {r[0] for r in out[True]} == {LCS.preLaneChange, LCS.laneChangeStarting, LCS.off}
-  assert not any(r[3] for r in out[True])
+  for wait in (0.0, 3.0):
+    for alc in (True, False):
+      t = TeslaLane(alc=alc)
+      t.seconds(wait)
+      t.blinker("right")
+      seq = t.frames(6) + t.frames(4, RIGHT_NUDGE) + t.seconds(1.0, RIGHT_HOLD)
+      t.lane_change_prob = 0.9
+      seq += t.seconds(1.0)
+      t.lane_change_prob = 0.0
+      seq += t.seconds(1.0)
+      t.blinker(None)
+      seq += t.seconds(0.5)
+      out[wait, alc] = seq
+  assert out[3.0, True] == out[3.0, False]
+  assert {r[0] for r in out[3.0, True]} == {LCS.preLaneChange, LCS.laneChangeStarting, LCS.off}
+  assert not any(r[3] for r in out[3.0, True])
+  assert {r[0] for r in out[0.0, False]} == {LCS.preLaneChange, LCS.laneChangeStarting, LCS.off}  # stock: the nudge starts it
+  assert all(r[0] == LCS.preLaneChange for r in out[0.0, True][:-10]) and {r[0] for r in out[0.0, True][-10:]} == {LCS.off}
+  assert not any(r[3] for r in out[0.0, True])  # judged: the blind spot clear 0.8-3.5 s only at the nudge, it waits; no start
 
 
 def _digest(out):

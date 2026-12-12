@@ -86,17 +86,23 @@ BASE = {
   "0/hyundai_bsm/0": "2165304d3e13e5d8", "0/hyundai_bsm/1": "3b20350db834388c", "0/hyundai_bsm/2": "4e31b547b6a9bfd3",
   "0/hyundai_nobsm/0": "2165304d3e13e5d8", "0/hyundai_nobsm/1": "ca0216fbcca116b3", "0/hyundai_nobsm/2": "ca0216fbcca116b3",
   "0/tesla_gen1/0": "2165304d3e13e5d8", "0/tesla_gen1/1": "ca0216fbcca116b3", "0/tesla_gen1/2": "ca0216fbcca116b3",
-  "0/tesla_hw45/0": "2165304d3e13e5d8", "0/tesla_hw45/1": "ca0216fbcca116b3",
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): tesla_hw45/1 the new behaviour
+  # KOVA 2부c: 테슬라 HW4.5 '조향 개입 시' 값만 새 동작(p2c/s/golden2.py 고친 판, 바탕 1c8f987f3 과 다른 것은 이 셋뿐)
+  "0/tesla_hw45/0": "2165304d3e13e5d8", "0/tesla_hw45/1": "bd104e00c93e21a2",
   "0/tesla_stand_in/0": "2165304d3e13e5d8", "0/tesla_stand_in/1": "ca0216fbcca116b3", "0/tesla_stand_in/2": "ca0216fbcca116b3",
   "1/hyundai_bsm/0": "2165304d3e13e5d8", "1/hyundai_bsm/1": "db6cc77d41b1a6e1", "1/hyundai_bsm/2": "71b3c20e42477b83",
   "1/hyundai_nobsm/0": "2165304d3e13e5d8", "1/hyundai_nobsm/1": "cc0e809470638881", "1/hyundai_nobsm/2": "cc0e809470638881",
   "1/tesla_gen1/0": "2165304d3e13e5d8", "1/tesla_gen1/1": "cc0e809470638881", "1/tesla_gen1/2": "cc0e809470638881",
-  "1/tesla_hw45/0": "2165304d3e13e5d8", "1/tesla_hw45/1": "cc0e809470638881",
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): tesla_hw45/1 the new behaviour
+  # KOVA 2부c: 테슬라 HW4.5 '조향 개입 시' 값만 새 동작
+  "1/tesla_hw45/0": "2165304d3e13e5d8", "1/tesla_hw45/1": "4d5c407877a9b140",
   "1/tesla_stand_in/0": "2165304d3e13e5d8", "1/tesla_stand_in/1": "cc0e809470638881", "1/tesla_stand_in/2": "cc0e809470638881",
   "2/hyundai_bsm/0": "2165304d3e13e5d8", "2/hyundai_bsm/1": "819db0636f233cb3", "2/hyundai_bsm/2": "395d30901a5808e5",
   "2/hyundai_nobsm/0": "2165304d3e13e5d8", "2/hyundai_nobsm/1": "16e93b6c843bf039", "2/hyundai_nobsm/2": "16e93b6c843bf039",
   "2/tesla_gen1/0": "2165304d3e13e5d8", "2/tesla_gen1/1": "16e93b6c843bf039", "2/tesla_gen1/2": "16e93b6c843bf039",
-  "2/tesla_hw45/0": "2165304d3e13e5d8", "2/tesla_hw45/1": "16e93b6c843bf039",
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): tesla_hw45/1 the new behaviour
+  # KOVA 2부c: 테슬라 HW4.5 '조향 개입 시' 값만 새 동작
+  "2/tesla_hw45/0": "2165304d3e13e5d8", "2/tesla_hw45/1": "25c78d66e0131b56",
   "2/tesla_stand_in/0": "2165304d3e13e5d8", "2/tesla_stand_in/1": "16e93b6c843bf039", "2/tesla_stand_in/2": "16e93b6c843bf039",
 }
 
@@ -147,9 +153,11 @@ def test_support():
   dashcam = hw45_CP()
   dashcam.dashcamOnly = True
   assert not tesla_auto_lane_change_supported(dashcam)
-  for mode, judged in ((MODE_AUTO, True), (MODE_NUDGE, False), (MODE_OFF, False)):
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): 'On steering input' (1) judged too, no automatic start in it
+  # KOVA 2부c: '조향 개입 시'(1)도 judged·자동 시작(enabled)은 '자동'만(이름 그대로)
+  for mode, judged, enabled in ((MODE_AUTO, True, True), (MODE_NUDGE, True, False), (MODE_OFF, False, False)):
     alc = AutoLaneChange(hw45, mode=mode)
-    assert (alc.tesla_bsm, alc.supported, alc.judged(), alc.enabled, alc.blindspot.supported) == (True, False, judged, judged, True)
+    assert (alc.tesla_bsm, alc.supported, alc.judged(), alc.enabled, alc.blindspot.supported) == (True, False, judged, enabled, True)
   assert (TESLA_OPPOSITE_STEER_TORQUE, TESLA_OPPOSITE_STEER_FRAMES, TESLA_NEAR_LINE) == (1.0, 6, 0.5)
   assert TESLA_OPPOSITE_STEER_FRAMES * DT_MDL == pytest.approx(0.3)
 
@@ -520,8 +528,11 @@ def test_after_crossing_nothing_cancels():
 
 # ---- ⑪ ⑫ 'On steering input' and Off on this car ------------------------------------------------------------------------
 def test_nudge_mode_on_this_car_is_as_before():
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): the asserts of the new behaviour,
+  # the scene and the name as before - judged in 1, the nudge waits 3 s after the blind spot (waiting), it never started here
+  # KOVA 2부c: 장면·이름 그대로, assert 만 새 동작 — 1 도 judged, 사각지대 꺼진 뒤 3초 기다림(기다림 표시), 여기선 시작 0 이라 지켜볼 것 0
   d = TDrive(mode=MODE_NUDGE)
-  assert not d.alc.judged() and not d.alc.enabled
+  assert d.alc.judged() and not d.alc.enabled
   d.blinker("left")
   d.seconds(3.0)
   assert d.dh.lane_change_state == LCS.preLaneChange  # no automatic start
@@ -531,13 +542,13 @@ def test_nudge_mode_on_this_car_is_as_before():
   assert d.dh.lane_change_state == LCS.preLaneChange  # the stock DesireHelper blind-spot check at the nudge, as before
   d.cs.leftBlindspot = False
   d.step()
-  assert d.dh.lane_change_state == LCS.laneChangeStarting  # no 3 s: as before
+  assert d.dh.lane_change_state == LCS.preLaneChange and d.alc.state == AutoState.waiting  # 2부c: the 3 s after the blind spot
   assert d.alc.active_dir == LCD.none
   d.torque(-1.5)
   d.lane_change_prob = 0.9
   d.cs.leftBlindspot = True
   d.seconds(1.0)
-  assert d.dh.lane_change_state == LCS.laneChangeStarting and not d.alc.returning  # nothing watched, as before
+  assert d.dh.lane_change_state == LCS.preLaneChange and not d.alc.returning  # 2부c: still waiting, nothing started to watch
 
 
 def test_off_on_this_car():

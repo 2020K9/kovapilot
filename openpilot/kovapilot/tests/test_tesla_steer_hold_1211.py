@@ -92,6 +92,10 @@ class HoldLane:
     return self.frames(int(round(t / DT_MDL)), epas)
 
   def start_right(self):
+    # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:18:33 'A', 글 1581223724072439919): the start scene only,
+    # the nudge once the blind spot has been clear 3 s (BLINDSPOT_CLEAR_TIME; 'On steering input' is judged on this car now), asserts as before
+    # KOVA 2부c: 시작 장면만 — 측후방 3초 빈 뒤 밀기('조향 개입 시'도 judged), 쉼·붙듦 규칙 assert 그대로
+    self.seconds(3.0)
     self.blinker("right")
     assert self.frames(4)[-1].state == LCS.preLaneChange
     rows = self.frames(4, RIGHT_NUDGE)
@@ -243,6 +247,10 @@ def test_same_side_pause_has_no_hold():
 
 def test_tesla_nudge_without_the_pause_never_holds():
   t = HoldLane()
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:18:33 'A', 글 1581223724072439919): the start scene only,
+  # the nudge once the blind spot has been clear 3 s ('On steering input' is judged on this car now), the asserts as before
+  # KOVA 2부c: 시작 장면만 — 측후방 3초 빈 뒤 밀기, assert 그대로
+  t.seconds(3.0)
   t.blinker("right")
   rows = t.frames(6) + t.frames(4, RIGHT_NUDGE) + t.seconds(1.0)
   t.lane_change_prob = 0.9

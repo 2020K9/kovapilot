@@ -251,7 +251,9 @@ BASE = {
   "hyundai_bsm/0": "20ef4282876435d4", "hyundai_bsm/1": "10dce09325fbdc7a", "hyundai_bsm/2": "25af184e3e779efa",
   "hyundai_nobsm/0": "20ef4282876435d4", "hyundai_nobsm/1": "18d22846d3db51d3", "hyundai_nobsm/2": "18d22846d3db51d3",
   "tesla_gen1/0": "20ef4282876435d4", "tesla_gen1/1": "18d22846d3db51d3", "tesla_gen1/2": "18d22846d3db51d3",
-  "tesla_hw45/0": "20ef4282876435d4", "tesla_hw45/1": "18d22846d3db51d3",
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): tesla_hw45/1 the new behaviour
+  # KOVA 2부c: 테슬라 HW4.5 '조향 개입 시' 값만 새 동작(p2c/s/golden3.py 고친 판, 바탕 1c8f987f3 과 다른 것은 이것뿐)
+  "tesla_hw45/0": "20ef4282876435d4", "tesla_hw45/1": "022475c5ef340ecf",
 }
 
 
