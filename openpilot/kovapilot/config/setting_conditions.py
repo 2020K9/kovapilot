@@ -75,7 +75,10 @@ def _guarded(predicate, cp) -> bool | None:
 
 def blind_spot_monitor(cp) -> bool:
   from openpilot.kovapilot.lateral.auto_lane_change import auto_lane_change_supported, tesla_auto_lane_change_supported
-  # KOVA kova_teslasettingsimpl_1212 2부 (janpoo 12/12 14:17:39): + the Tesla HW4.5, its 'Automatic' (2) shows (modeld judges it in 2 only)
+  # KOVA kova_teslasettingsimpl_1212 2부 (janpoo 12/12 14:17:39): + the Tesla HW4.5, its 'Automatic' (2) shows (modeld judges it in 2 only;
+  # until 2부c)
+  # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): modeld judges it in 1 and 2 (shows as before)
+  # KOVA 2부c: modeld 는 '조향 개입 시'·'자동' 모두 판단(이 조건·보이는 값 그대로)
   # KOVA 2부: 테슬라 HW4.5 도 → 차선 변경 '자동' 값 보임(원터치 둘은 다른 조건으로 그대로 지원 안 함)
   return auto_lane_change_supported(cp) or tesla_auto_lane_change_supported(cp)  # AutoLaneChange.supported / tesla_bsm (modeld)
 

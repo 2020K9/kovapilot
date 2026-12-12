@@ -240,7 +240,7 @@ The steering pause (KOVA kova_teslasoftovimpl_1211, janpoo 12/11 18:44:20, 글 1
 steering override pauses openpilot steering instead of disengaging (carState.kovaSteerPause, opendbc car/tesla/carstate.py);
 carControl.latActive stays true, so DesireHelper goes on through it, where before the disengage ended a lane change
 (lateral_active false). On this car a lane change is the turn signal and the nudge only (no blind-spot monitor read: not
-judged, no automatic start, nothing watched after the start). (1) A pause from steering toward the lane change in progress
+judged, no automatic start, nothing watched after the start) (until 2부c). (1) A pause from steering toward the lane change in progress
 (laneChangeStarting) keeps it going: nothing to do, the model finishes it once openpilot steers again (or follows the new lane
 if the car is over). (2) A pause from steering against it - the torque of the model frame the pause starts in is against the
 lane change side - or the driver steering against it (steeringPressed that way) for more than PAUSE_OPPOSITE_STEER_TIME in a
@@ -275,15 +275,28 @@ other cancels steer back to the original lane (ReturnPath). Two Tesla values: st
 more against it in TESLA_OPPOSITE_STEER_FRAMES model frames in a row, not counted during the pause or the hold; and before crossing also
 means the car centre has not come within TESLA_NEAR_LINE of the target-side line (tesla_near: this model relabels the lines over 3-7
 frames, track_crossing alone comes late). 'On steering input' (1) and Off (0) are as before on this car (the stock blind-spot check of
-DesireHelper at the nudge, nothing watched), and so are the pause rules (1)-(3) and the hold.
+DesireHelper at the nudge, nothing watched; 1 until 2부c), and so are the pause rules (1)-(3) and the hold.
 KOVA 2부: 테슬라 HW4.5 — 사각지대 신호 살아 있음(blindspotFresh)으로 '자동'(2)에서만 현대 길 그대로(자동 시작·차단·선 넘기 전 취소+원래 차로로),
-반대 핸들 = 1.0 Nm 이상 모델 장 6(쉼·붙듦 중 셈 0), '선 넘기 전' = track_crossing 전 ∧ 그쪽 선 0.5 m 넘게 남음 · '조향 개입 시'·'끔'·쉼 규칙 그대로.
+반대 핸들 = 1.0 Nm 이상 모델 장 6(쉼·붙듦 중 셈 0), '선 넘기 전' = track_crossing 전 ∧ 그쪽 선 0.5 m 넘게 남음 · '조향 개입 시'(2부c 까지)·'끔'·쉼 규칙 그대로.
 The Tesla gate for the assist and every return as well (KOVA kova_teslasettingsimpl_1212 2부b, janpoo 12/12 16:12:31 '1.A 2.B',
 글 1581207106931920937): once the car centre has come within TESLA_NEAR_LINE of the target-side line (tesla_near) the curve assist
 ramps out as after crossing (assist_curvature), and a lane change DesireHelper drops (stopped(): steering paused or off, cruise off,
 LANE_CHANGE_TIME_MAX, (2) of the pause rule) starts no return to the original lane: it just ends (no desire, the model keeps its lane).
 The cancels used the gate already (abort_reason). Other cars: tesla_near is never set, nothing changes.
 KOVA 2부b: 테슬라 — 0.5 m 문이 닫힌 뒤엔 커브 보탬도 0 으로 빠지고(넘은 뒤처럼) DesireHelper 가 떨어뜨려도(쉼 ②·해제·10초) 원래 차로로 안 돌아감.
+'On steering input' on the Tesla as on the cars above (KOVA kova_teslasettingsimpl_1212 2부c, janpoo 12/12 17:07:04 'A 현대기아랑
+같은 방법이면되', 글 1581220832192110684; the 12/11 tests 'A' 17:18:33, 글 1581223724072439919): on the Model Y HW4.5 lane changes are
+judged in 'On steering input' (1) too (judged()), only the automatic start stays 'Automatic' (2) (enabled): the turn signal alone
+starts none, the nudge starts one only with side_lane_clear (the blind spot clear for BLINDSPOT_CLEAR_TIME and fresh, the model lane;
+no radar tracks and no side cells, those sources have no data), and the lane change it started is watched until it crosses as a nudge
+on the cars above (abort_reason: steering the other way, a cancel press the other way, the blind spot on that side unless the driver
+keeps steering into it, with the Tesla torque and the near-line gate above) and steers back to the original lane when cancelled;
+braking, disengaging and a stale signal do not cancel it, and a drop (stopped()) starts no return. The assist (with the gate), the
+new-lane settle, the waiting state and the lane change availability follow judged() as there. Off (0), the pause rules (1)-(3) and
+the hold are as before; other cars: nothing changes.
+KOVA 2부c: 테슬라 HW4.5 '조향 개입 시'(1)도 현대처럼 — 밀 때 그쪽 사각지대 3초·신호 살아 있음·모델 옆 차로를 봄(깜빡이만으론 안 감,
+자동 시작은 '자동'만), 시작 뒤 선 넘기 전 반대 핸들(1.0 Nm 0.3초)·반대 취소 누름·그쪽 사각지대 → 취소+원래 차로로(브레이크·해제·신호
+끊김 취소 0) · '끔'·쉼 규칙·붙듦·다른 차 그대로.
 """
 from collections import deque
 from dataclasses import dataclass
@@ -567,8 +580,9 @@ def auto_lane_change_supported(CP) -> bool:
 
 def tesla_auto_lane_change_supported(CP) -> bool:
   """KOVA kova_teslasettingsimpl_1212 2부: the Tesla Model Y HW4.5 (the Gen2 layout with its panda param, as always-on lateral), whose
-  blind-spot frame opendbc reads with carState.blindspotFresh: its lane changes are judged in 'Automatic' (2) only (module docstring).
-  KOVA 2부: 테슬라 HW4.5 — '자동'에서만 현대 BSM 길."""
+  blind-spot frame opendbc reads with carState.blindspotFresh: its lane changes are judged in 'Automatic' (2) only (module docstring)
+  (until 2부c; 2부c, janpoo 12/12 17:07:04 'A', 글 1581220832192110684: in 'On steering input' (1) and 'Automatic' (2)).
+  KOVA 2부: 테슬라 HW4.5 — '자동'에서만 현대 BSM 길(2부c 까지). KOVA 2부c: '조향 개입 시'·'자동' 모두."""
   if CP.brand != "tesla" or CP.passive or CP.dashcamOnly or CP.notCar:
     return False
   from openpilot.kovapilot.vehicle.always_lateral import tesla_always_on_lateral
@@ -1301,6 +1315,8 @@ class AutoLaneChange:
     self.params = params
     self.trailer_blocked = False
     self.supported = auto_lane_change_supported(CP)
+    # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A', 글 1581220832192110684): judged in 1 and 2
+    # (the '2 only' at the end of the line below: until 2부c). KOVA 2부c: '조향 개입 시'·'자동' 모두 judged(아래 줄 끝 '자동'에서만 = 2부c 까지)
     self.tesla_bsm = tesla_auto_lane_change_supported(CP)  # KOVA kova_teslasettingsimpl_1212 2부: judged in 2 only. KOVA 2부: '자동'에서만
     self.fixed = mode
     if mode is not None:
@@ -1716,8 +1732,10 @@ class AutoLaneChange:
 
   def judged(self) -> bool:
     """1 and 2 on cars with a blind-spot monitor: every start, the nudge included, needs side_lane_clear."""
-    # KOVA kova_teslasettingsimpl_1212 2부: the Tesla in 2 only. KOVA 2부: 테슬라는 '자동'에서만
-    return (self.supported and self.mode in (MODE_NUDGE, MODE_AUTO)) or (self.tesla_bsm and self.mode == MODE_AUTO)
+    # KOVA kova_teslasettingsimpl_1212 2부: the Tesla in 2 only (until 2부c). KOVA 2부: 테슬라는 '자동'에서만(2부c 까지)
+    # KOVA kova_teslasettingsimpl_1212 2부c (janpoo 12/12 17:07:04 'A 현대기아랑 같은 방법이면되', 글 1581220832192110684): the Tesla HW4.5
+    # in 1 as well, as the cars above (enabled, the automatic start, stays 2 only). KOVA 2부c: 테슬라도 1·2 모두(자동 시작은 2 만)
+    return (self.supported or self.tesla_bsm) and self.mode in (MODE_NUDGE, MODE_AUTO)
 
   def side_reason(self, direction) -> str:
     """Why the side lane does not allow a start ('' = clear by every source)."""
