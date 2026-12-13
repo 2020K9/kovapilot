@@ -37,6 +37,9 @@ REAR_CAMERA_HOLD_M = 100.0
 MIN_LIMIT_KPH = 10
 MAX_LIMIT_KPH = 200
 MAX_DISTANCE_M = 5000
+# KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '6.A'): a section the app reports inside it up to 50 km before its end, for the
+# zone average only (navigation/section_average.py); the events keep MAX_DISTANCE_M. KOVA: 앱 구간은 평균 셈에만 50 km 까지(이벤트 5 km 그대로).
+SECTION_REPORT_MAX_M = 50_000
 MAX_TRACKS = 8
 # A reported item that stops being reported within this distance is followed
 # by wheel distance until it is passed; a farther one is cleared.
@@ -88,9 +91,24 @@ class SdiItem:
 
 
 @dataclass(frozen=True)
+class AppSection:
+  """KOVA kova_sectionavgimpl_1213: a section the app reports inside it (app_section): its limit, the remaining m to its end and the
+  v2 average fields as sent (kova_navi_v2.section_fields; recorded only, their meaning unknown). KOVA: 앱 구간(안)·남은 거리·앱 평균 칸(기록만)."""
+  limit_kph: int
+  remaining_m: float
+  average_kph: float | None = None
+  overall_average_kph: float | None = None
+  remaining_time_s: float | None = None
+  progress: float | None = None
+  block_average_kph: float | None = None
+  block_time_s: float | None = None
+
+
+@dataclass(frozen=True)
 class Packet:
   sdi: bool
   items: tuple[SdiItem, ...] = ()
+  section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: app_section of the SDI fields
 
 
 def parse_packet(data: bytes) -> Packet | None:
@@ -111,7 +129,7 @@ def parse_packet(data: bytes) -> Packet | None:
     values = {key: SDI_DEFAULTS[key] if document.get(key) is None else _integer(document[key]) for key in SDI_FIELDS}
   except (ValueError, OverflowError):
     return None
-  return Packet(True, tuple(select_items(values)))
+  return Packet(True, tuple(select_items(values)), app_section(values))
 
 
 def _item(kind: str, speed_kph: float, distance_m: int) -> SdiItem | None:
@@ -143,6 +161,19 @@ def select_items(values: dict[str, int]) -> list[SdiItem]:
     elif sdi_type == BUMP_TYPE:
       items.append(_item("bump", BUMP_SPEED_KPH, values["nSdiDist"]))
   return [item for item in items if item is not None]
+
+
+def app_section(values: dict[str, int]) -> AppSection | None:
+  """KOVA kova_sectionavgimpl_1213: the section of select_items inside it (block type 2 inside or 3 end, its block distance) up to
+  SECTION_REPORT_MAX_M before its end, for the zone average; None for no section, its approach (type 4 without such a block) or
+  values out of range. KOVA: 구간 안(블록 2·3)만, 남은 거리 50 km 까지 — 평균 셈에만."""
+  sdi_type, limit, distance = values["nSdiType"], values["nSdiSpeedLimit"], values["nSdiBlockDist"]
+  if not (sdi_type in CAMERA_TYPES or sdi_type in REAR_CAMERA_TYPES or sdi_type == SECTION_TYPE) or \
+     values["nSdiBlockType"] not in SECTION_BLOCK_TYPES:
+    return None
+  if not MIN_LIMIT_KPH <= limit <= MAX_LIMIT_KPH or not 0 < distance <= SECTION_REPORT_MAX_M:
+    return None
+  return AppSection(limit, float(distance))
 
 
 @dataclass
@@ -274,6 +305,7 @@ class KovaNaviApp:
   last_packet_ns: int | None = None
   last_sdi_ns: int | None = None
   remote: tuple[str, int] | None = None
+  section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: the section of the last SDI packet (app_section)
 
   def receive(self, data: bytes, address: tuple[str, int], now_ns: int, odo_m: float,
               network: ipaddress.IPv4Network | None, observe: bool = True) -> str:
@@ -286,6 +318,7 @@ class KovaNaviApp:
     self.last_packet_ns, self.remote = now_ns, address
     if packet.sdi and observe:
       self.last_sdi_ns = now_ns
+      self.section = packet.section  # KOVA kova_sectionavgimpl_1213
       self.tracker.observe(packet.items, now_ns, odo_m)
     return "accepted"
 

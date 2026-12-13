@@ -2700,6 +2700,52 @@ struct KovaNavigation {
   # The road speed limit profile and the road speed limit sync in card (kova_limitsync_1203) follow this value. UInt8 (the
   # limits are 10-200) fits the free bits of the data section, so a message without it keeps its logged bytes.
   selectedRoadLimitKph @22 :UInt8;
+  # KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '1. A 2.B 3. B 4.A 5.A 6.A 7.B 좋아'): the section speed enforcement zone
+  # average (kovapilot/navigation/section_average.py), stage 1 = counted, shown and recorded only (applied false, no event, no control);
+  # not active outside a zone. KOVA: 구간단속 평균 — 1단계 셈·표시·기록만(차 움직임 바뀜 0), 구간 밖은 active false.
+  sectionAverage @23 :SectionAverage;
+
+  # KOVA kova_sectionavgimpl_1213: km/h on the actual speed basis unless named raw; -1 unknown. KOVA: 실제 속도 기준, -1 모름.
+  struct SectionAverage {
+    active @0 :Bool;  # in a zone, or bridging a gap by wheel distance
+    zoneId @1 :UInt32;  # the zones of this navcamd run, from 1
+    limitKph @2 :UInt16;
+    targetAverageKph @3 :UInt16;  # the limit - 2
+    averageKph @4 :Float32 = -1.0;  # now: 0x4B4 / 1.03, else the comma's count from a seen start
+    averageSource @5 :AverageSource;
+    carAverageRaw @6 :UInt16;  # 0x4B4 POS_RANGE_AVG_SPEED as sent inside a zone (cluster basis), 0 none
+    # the app's v2 section average_kph, overall_average_kph, remaining_time_sec, progress and sdi block_average_kph, block_time_sec
+    # as sent, recorded only (their meaning is unknown)
+    appAverageKph @7 :Float32 = -1.0;
+    appOverallAverageKph @8 :Float32 = -1.0;
+    appRemainingTimeS @9 :Float32 = -1.0;
+    appProgress @10 :Float32 = -1.0;
+    appBlockAverageKph @11 :Float32 = -1.0;
+    appBlockTimeS @12 :Float32 = -1.0;
+    remainingM @13 :Float32 = -1.0;  # the app's remaining distance, counted down with wheel distance since its report
+    elapsedS @14 :Float32 = -1.0;  # since a seen start
+    traveledM @15 :Float32 = -1.0;  # since a seen start: vEgo distance x 1.011 (GPS / vEgo on an IONIQ 9)
+    traveledRawM @16 :Float32 = -1.0;  # the same, vEgo distance
+    targetKph @17 :UInt16;  # within [limit x 0.8, min(set speed, limit + 20)]; 0 none
+    state @18 :State;
+    applied @19 :Bool;  # the car follows targetKph: never in stage 1
+    startSeen @20 :Bool;
+    gap @21 :Bool;  # no source reports the zone now
+
+    enum AverageSource {
+      none @0;
+      car @1;  # 0x4B4 / 1.03
+      comma @2;  # the comma's count from a seen start
+    }
+
+    enum State {
+      none @0;  # outside a zone
+      ok @1;
+      cannotMeet @2;  # the lower bound still ends above the target average
+      startUnknown @3;  # the start was not seen: the average only, no raising
+      unknown @4;  # no average, or the limit changed inside
+    }
+  }
 
   struct Guide {
     valid @0 :Bool;
