@@ -13,7 +13,8 @@ c. The section pieces are stacked one per line right of the limit display's plac
    00:50:43 'A'), the same on the driving and the comma four clock page (comma 3/3X right of the limit box); too narrow, the line under
    the set speed as before. The clock hides only while its ink overlaps the block and comes back in the same place (d. A, the 12/11
    limit display rule), route guidance goes below it, nothing under an alert; outside a zone the clock page is as before. Drawn
-   headless with the real widgets, as test_limit_display_clock_1211.
+   headless with the real widgets, as test_limit_display_clock_1211. kova_sectionfix_1214_p2 (janpoo 12/14 05:27:32 'f.'): the clock
+   page draws the block only with the set speed number or the limit display, the comma four's without its box (lines marked so).
 KOVA: a 앱 구간(블록 2·3) 상한을 남은 50 km 안부터(그 밖 항목은 5 km·바이트 그대로, 플래너 쪽 그대로) · b 이미 목표 평균보다 천천히 왔으면
 위 상한·ok(진짜 못 맞춤은 그대로) · c 구간 표시는 제한 표시 자리 오른쪽에 조각마다 한 줄(운전·시계 화면 같음, 겹칠 때만 시계 숨김·길 안내 그 밑).
 """
@@ -437,12 +438,15 @@ def test_c_the_block_sits_right_of_the_limit_displays_place_on_both_pages(page, 
     page.feed.limit = limit
     for _ in range(80):  # the set speed after engaging is gone (shown again with the limit display)
       ui_state.screen_mode = SCREEN_MODE_CLOCK
+      count = len(drawn)
       screen = page.frame()
+      on_clock = drawn[count:]  # kova_sectionfix_1214_p2: what the clock page drew in its last frame
       ui_state.screen_mode = SCREEN_MODE_DRIVING
       driving.render(RECT)
-    clock = [box for mode, box in drawn if mode == SCREEN_MODE_CLOCK][-1]
-    assert clock == [box for mode, box in drawn if mode == SCREEN_MODE_DRIVING][-1]  # the same drawing on both pages
-    assert box_pixels(screen, clock) > 30
+    clock = [box for mode, box in drawn if mode == SCREEN_MODE_DRIVING][-1]
+    # kova_sectionfix_1214_p2 (f): on the clock page only with the limit display here (the set speed gone), the same drawing on both pages
+    assert on_clock == ([(SCREEN_MODE_CLOCK, clock)] if limit[1] != ld.NONE else [])
+    assert box_pixels(screen, clock) > 30 or limit[1] == ld.NONE
     boxes[limit] = clock
   assert boxes[(0, ld.NONE)] == boxes[(30, ld.CAMERA)]  # the same place with or without the limit display (e. A)
   rect, box = page.view._content_rect, boxes[(0, ld.NONE)]
@@ -485,7 +489,9 @@ def test_c_too_narrow_falls_back_to_the_line_of_before(app, page, monkeypatch): 
   new, returned = recorded(app, monkeypatch, lambda: hud._kova_section.draw_mici(narrow, ui_state, hud._kova_limit))
   old, _ = recorded(app, monkeypatch, lambda: old_draw(hud._kova_section, narrow.x + 9, narrow.y + 150, 28, narrow.width - 18,
                                                        section_pieces(reader(OK), short=True)))
-  assert new and new == old and (returned[0].x, returned[0].y) == (narrow.x + 9, narrow.y + 150)  # one line under the set speed
+  # kova_sectionfix_1214_p2: its text as before, without the box (comma four)
+  assert new and new == [call for call in old if call[0] != "draw_rectangle_rounded"] and len(old) == len(new) + 1
+  assert (returned[0].x, returned[0].y) == (narrow.x + 9, narrow.y + 150)  # one line under the set speed
 
 
 @headless
@@ -518,8 +524,9 @@ def test_c_the_clock_hides_only_while_overlapped_and_comes_back_in_the_same_plac
   for _ in range(20):
     page.frame()
     covered.append(gui_app.frame)
-  assert not set(page.glyphs) & set(covered)  # not one clock glyph while the block overlaps it
-  assert sum(1 for c in page.calls if c[1] == "render_clear_of") == 20
+  # kova_sectionfix_1214_p2 (f): no block without the set speed number or the limit display, so nothing over the clock
+  assert set(covered) <= set(page.glyphs)
+  assert sum(1 for c in page.calls if c[1] == "render_clear_of") == 0
   navigation.record = None  # out of the zone
   page.frame()
   assert page.glyphs[-1] == gui_app.frame and page.view._clock_view.offset == place  # back in the same place
@@ -537,19 +544,19 @@ def test_c_both_show_when_they_do_not_overlap(page, monkeypatch):  # noqa: F811
   monkeypatch.setattr(page.view._clock_view, "_draw", lambda rect, offset: None)
   block_only = page.frame()
   a, b = clock_only[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0, block_only[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0
-  assert a.any() and b.any() and not (a & b).any()  # not one pixel of one on the other
+  assert a.any() and not b.any()  # kova_sectionfix_1214_p2 (f): no block without the set speed number or the limit display
   assert np.array_equal(both[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0, a | b)
 
 
 @headless
 def test_c_route_guidance_goes_below_the_block(app, page, monkeypatch):  # noqa: F811
-  page.feed.route = True
+  page.feed.route, page.feed.set_kph = True, 0.0  # kova_sectionfix_1214_p2 (f): the block with the limit display, no set speed number
   navigation = lines(page)
   drawn = spy_boxes(monkeypatch)
   for _ in range(80):
     page.frame()
   assert page.calls[-1][:2] == ("ClockRouteView", "render") and page.calls[-1][2][0] is page.view._content_rect  # its whole area
-  navigation.record = OK
+  navigation.record, page.feed.limit = OK, (30, ld.CAMERA)
   page.frame()
   area, box = page.calls[-1][2][0], drawn[-1][1]
   assert page.calls[-1][:2] == ("ClockRouteView", "render") and area.y == pytest.approx(box[1] + box[3] - 8)  # 8 px under its box
@@ -564,7 +571,7 @@ def test_c_route_guidance_goes_below_the_block(app, page, monkeypatch):  # noqa:
   route = np.flipud(rl.cpu.screen()[..., :3])[:, SIDE_PANEL_WIDTH:].max(axis=2) > 0
   rows_block, rows_route = np.nonzero(block.any(axis=1))[0], np.nonzero(route.any(axis=1))[0]
   assert len(rows_block) and len(rows_route) and rows_block.max() < rows_route.min()  # the block above, route guidance below
-  navigation.record = None
+  navigation.record, page.feed.limit = None, (0, ld.NONE)
   page.frame()
   assert page.calls[-1][2][0] is page.view._content_rect  # out of the zone: the whole area again
 

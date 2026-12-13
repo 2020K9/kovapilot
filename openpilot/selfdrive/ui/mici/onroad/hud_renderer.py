@@ -222,8 +222,12 @@ class HudRenderer(Widget):
                  ink(rect.x + 25, rect.y + 109, measure_text_cached(self._font_semi_bold, tr("MAX"), FONT_SIZES.max_speed).x, FONT_SIZES.max_speed)]
     # KOVA kova_sectionfix_1214 (janpoo 12/14 00:05:17 'c.A', 00:19:27 'd.A'): the section line too, where _render draws it, its box with
     # theirs. KOVA: 시계 화면에도 구간 한 줄(운전 화면과 같은 자리) — 그 상자도 줌(겹칠 때만 시계 숨김·길 안내는 그 밑·알림 동안 0).
-    return boxes + (self._kova_limit.draw_mici(rect, ui_state) + self._kova_section.draw_mici(rect, ui_state, self._kova_limit)
-                    if self._can_draw_top_icons else [])
+    # kova_sectionfix_1214_p2 (janpoo 12/14 05:27:32 'f. 그냥 목표속도 제한 속도가 보일 때 같이 보여주면되'): only in a frame that draws the
+    # set speed number or the limit display, kovaNavigation read every frame. KOVA: 설정 속도 숫자·제한 표시가 그려지는 장에만(ⓕ, 받기는 장마다).
+    if not self._can_draw_top_icons:
+      return boxes
+    boxes += self._kova_limit.draw_mici(rect, ui_state)
+    return boxes + self._kova_section.draw_mici(rect, ui_state, self._kova_limit, bool(boxes))
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
