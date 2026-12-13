@@ -134,12 +134,12 @@ def test_navcamd_counts_the_car_zone_on_every_drive():
   assert record["traveledRawM"] == pytest.approx(22.0 * 1.9, abs=0.1)
 
 
-def test_app_section_beyond_5_km_is_counted_with_no_event():
+def test_app_section_beyond_5_km_is_counted_with_its_event_from_the_start():
   nav = NavCamera(None, session="s")
   far = legacy(nSdiType=4, nSdiSpeedLimit=80, nSdiDist=12000, nSdiBlockType=2, nSdiBlockDist=12000)
-  assert parse_packet(far).items == () and parse_packet(far).section == AppSection(80, 12000.0)
+  assert [(i.kind, i.distance_m) for i in parse_packet(far).items] == [("section", 12000.0)] and parse_packet(far).section == AppSection(80, 12000.0)
   assert nav.receive(far, PHONE, SEC, WIFI) == "accepted"
-  assert not [e for e in nav.step(SEC) if e["eventId"].startswith("section-")]  # as before (5 km)
+  assert [e["state"] for e in nav.step(SEC) if e["eventId"].startswith("section-")] == ["present"]  # from the start, 50 km (kova_sectionfix_1214)
   assert nav.navigation(SEC)["sectionAverage"]["remainingM"] == 12000.0
   near = legacy(nSdiType=4, nSdiSpeedLimit=80, nSdiDist=3000, nSdiBlockType=2, nSdiBlockDist=3000)
   nav.receive(near, PHONE, 2 * SEC, WIFI)
@@ -154,7 +154,7 @@ def test_app_section_beyond_5_km_is_counted_with_no_event():
   sdi = {"type": 4, "speed_limit_kph": 80, "block_type": 2, "block_distance_m": 12000, "block_average_kph": 82.0,
          "block_time_sec": 300}
   App(v2).send("speed", {"road_limit_kph": 80, "section": section, "sdi": sdi}, SEC)
-  assert not [e for e in v2.step(SEC) if e["eventId"].startswith("section-")]
+  assert [e["state"] for e in v2.step(SEC) if e["eventId"].startswith("section-")] == ["present"]  # v2 the same (kova_sectionfix_1214)
   record = v2.navigation(SEC)["sectionAverage"]
   assert (record["remainingM"], record["appAverageKph"], record["appOverallAverageKph"], record["appRemainingTimeS"],
           record["appProgress"], record["appBlockAverageKph"], record["appBlockTimeS"]) == (12000.0, 81.5, 79.25, 540.0, 0.25,

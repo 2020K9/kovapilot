@@ -14,11 +14,14 @@ Nothing here reaches the planner or the camera events: the car keeps the limit c
   average fields are recorded only (their meaning is unknown).
 - Target average = limit - 2 ('2.B'). Start seen with the remaining distance: remaining / (zone length / target average - elapsed),
   zone length = traveled + remaining, within [limit x 0.8 ('4.A'), min(set speed, limit + 20) ('3.B')], 'cannotMeet' below the
-  lower bound. Otherwise with an average: max(lower, target average - 5) while above it, else the limit (no raising). Recomputed
-  every second, floored to km/h (never faster than needed), moving 1 km/h at most every 2 s.
+  lower bound; once that time is used up (slower than the target average so far: any speed keeps the average under it) the upper
+  bound, 'ok' (kova_sectionfix_1214, janpoo 12/14 00:05:17 'b. A'). Otherwise with an average: max(lower, target average - 5) while
+  above it, else the limit (no raising). Recomputed every second, floored to km/h (never faster than needed), moving 1 km/h at most
+  every 2 s.
 KOVA: 구간단속 평균(1단계 = 셈·표시·기록만, 차 움직임 바뀜 0) — 지금 평균 = 차 0x4B4 ÷1.03 → 콤마 셈(시작 봤을 때만) → 모름 ·
 목표 평균 = 제한−2 · 목표 = 남은 거리 ÷ (구간 길이 ÷ 목표 평균 − 지난 시간), 위 min(설정, 제한+20)·아래 제한×0.8 · 끊김은 바퀴
 거리로 이어 셈, 끝(차 0·앱 끝 근처)이면 처음부터 · 구간 안 제한 바뀜 → 모름.
+kova_sectionfix_1214: 그 시간을 다 썼으면(이미 목표 평균보다 천천히 옴) 목표 = 위 상한·ok(전에는 'CAN'T MEET').
 """
 from dataclasses import dataclass
 import math
@@ -153,7 +156,8 @@ class SectionAverage:
       return None, "unknown"
     if elapsed is not None and remaining is not None and remaining > END_NEAR_M:
       left = (self.traveled_m(odo_m) + remaining) / (goal / 3.6) - elapsed
-      speed = remaining / left * 3.6 if left > 0 else 0.0
+      # KOVA kova_sectionfix_1214 (janpoo 12/14 00:05:17 'b. A'): left <= 0, slower than the target average so far: the upper bound.
+      speed = remaining / left * 3.6 if left > 0 else math.inf
       state = "ok" if speed >= lower else "cannotMeet"
     elif average is not None:
       speed = max(lower, goal - FEEDBACK_KPH) if average > goal else limit

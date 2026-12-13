@@ -38,7 +38,9 @@ MIN_LIMIT_KPH = 10
 MAX_LIMIT_KPH = 200
 MAX_DISTANCE_M = 5000
 # KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '6.A'): a section the app reports inside it up to 50 km before its end, for the
-# zone average only (navigation/section_average.py); the events keep MAX_DISTANCE_M. KOVA: 앱 구간은 평균 셈에만 50 km 까지(이벤트 5 km 그대로).
+# zone average (navigation/section_average.py); from kova_sectionfix_1214 (janpoo 12/14 00:05:17 'a. A') its section event too
+# (select_items: the limit cap from the zone's start). Every other item keeps MAX_DISTANCE_M.
+# KOVA: 앱 구간(블록 2·3)은 남은 50 km 까지 평균 셈과 구간 이벤트(구간 시작부터 상한, kova_sectionfix_1214) — 다른 항목은 5 km 그대로.
 SECTION_REPORT_MAX_M = 50_000
 MAX_TRACKS = 8
 # A reported item that stops being reported within this distance is followed
@@ -141,8 +143,8 @@ def parse_packet(data: bytes) -> Packet | None:
   return Packet(True, tuple(select_items(values)), app_section(values), app_speed(document.get("nPosSpeed")))
 
 
-def _item(kind: str, speed_kph: float, distance_m: int) -> SdiItem | None:
-  if not MIN_LIMIT_KPH <= speed_kph <= MAX_LIMIT_KPH or not 0 < distance_m <= MAX_DISTANCE_M:
+def _item(kind: str, speed_kph: float, distance_m: int, max_distance_m: int = MAX_DISTANCE_M) -> SdiItem | None:
+  if not MIN_LIMIT_KPH <= speed_kph <= MAX_LIMIT_KPH or not 0 < distance_m <= max_distance_m:
     return None
   return SdiItem(kind, float(speed_kph), float(distance_m))
 
@@ -156,7 +158,9 @@ def select_items(values: dict[str, int]) -> list[SdiItem]:
   sdi_type, limit = values["nSdiType"], values["nSdiSpeedLimit"]
   if limit > 0 and (sdi_type in CAMERA_TYPES or sdi_type in REAR_CAMERA_TYPES or sdi_type == SECTION_TYPE):
     if values["nSdiBlockType"] in SECTION_BLOCK_TYPES:
-      items.append(_item("section", limit, values["nSdiBlockDist"]))
+      # KOVA kova_sectionfix_1214 (janpoo 12/14 00:05:17 'a. A'): inside the zone up to 50 km before its end, the cap from its start.
+      # KOVA: 구간 안·끝(블록 2·3)은 남은 50 km 까지 — 구간 시작부터 상한.
+      items.append(_item("section", limit, values["nSdiBlockDist"], SECTION_REPORT_MAX_M))
     elif sdi_type == SECTION_TYPE:
       items.append(_item("section", limit, values["nSdiDist"]))
     elif sdi_type in REAR_CAMERA_TYPES:

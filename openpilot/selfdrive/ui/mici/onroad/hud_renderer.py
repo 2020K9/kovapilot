@@ -201,8 +201,8 @@ class HudRenderer(Widget):
     # not under an alert. KOVA: 제한 동안 설정 속도 옆에 목표·까닭(설정 속도도 같이 보임 — kova_limithudfix_1211 · 알림 밑은 아님).
     if self._can_draw_top_icons:
       self._kova_limit.draw_mici(rect, ui_state)
-      # KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '7.B'): the section zone average line under the set speed (under the limit
-      # display when it went under it), the target dim (stage 1 shown only). KOVA: 구간 안일 때 평균·남은 거리·목표(흐리게).
+      # KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '7.B'): the section zone average right of the limit display's place
+      # (kova_sectionfix_1214, janpoo 12/14 00:42:17), the target dim (stage 1 shown only). KOVA: 구간 평균·남은 거리·목표(흐리게) — 제한 표시 자리 오른쪽.
       self._kova_section.draw_mici(rect, ui_state, self._kova_limit)
 
     self._draw_model_source(rect)
@@ -220,7 +220,10 @@ class HudRenderer(Widget):
         text = str(round(self.set_speed * (1.0 if ui_state.is_metric else KM_TO_MILE)))
         boxes = [ink(rect.x + 17, rect.y - 4, measure_text_cached(self._font_display, text, FONT_SIZES.set_speed).x, FONT_SIZES.set_speed),
                  ink(rect.x + 25, rect.y + 109, measure_text_cached(self._font_semi_bold, tr("MAX"), FONT_SIZES.max_speed).x, FONT_SIZES.max_speed)]
-    return boxes + (self._kova_limit.draw_mici(rect, ui_state) if self._can_draw_top_icons else [])
+    # KOVA kova_sectionfix_1214 (janpoo 12/14 00:05:17 'c.A', 00:19:27 'd.A'): the section line too, where _render draws it, its box with
+    # theirs. KOVA: 시계 화면에도 구간 한 줄(운전 화면과 같은 자리) — 그 상자도 줌(겹칠 때만 시계 숨김·길 안내는 그 밑·알림 동안 0).
+    return boxes + (self._kova_limit.draw_mici(rect, ui_state) + self._kova_section.draw_mici(rect, ui_state, self._kova_limit)
+                    if self._can_draw_top_icons else [])
 
   def render_steering_wheel(self, rect: rl.Rectangle) -> None:
     """Draw the steering wheel centered at the bottom of rect, after render() has updated state."""
