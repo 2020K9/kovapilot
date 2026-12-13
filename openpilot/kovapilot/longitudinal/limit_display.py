@@ -17,6 +17,7 @@ from math import isfinite
 
 from openpilot.common.constants import CV
 from openpilot.kovapilot.bridges.road_limit_sync import RoadLimitFollow
+from openpilot.kovapilot.longitudinal.cluster_speed import set_speed_ratio
 from openpilot.kovapilot.longitudinal.stock_plan import ROAD_LIMIT_SET_SPEED, ROAD_LIMIT_TARGET, road_limit_path
 
 # longitudinalPlan.kovaLimitReason. SECTION: the planner cannot tell a section zone from a speed camera (both come from the camera
@@ -26,6 +27,10 @@ CAP_REASONS = {"camera": CAMERA, "bump": BUMP, "road_limit": ROAD_LIMIT, "curve"
 # a target more than OFF_KPH under the set speed starts it, a number more than OFF_KPH off for CHANGE_S replaces the shown one,
 # shown END_HOLD_S after the end. KOVA: 1 km/h 넘게 낮으면 시작 · 1 km/h 넘게 다른 숫자 0.5초 · 끝나고 2초 더.
 OFF_KPH, CHANGE_S, END_HOLD_S, EPS_KPH = 1.0, 0.5, 2.0, 0.05
+# KOVA kova_limitexactimpl_1214 (janpoo 12/14 00:42:45, 00:49:36): the speed camera (section) and bump caps hold the car where the cluster
+# shows the limit (camera_runtime): shown as that cluster number - the cap and the set speed / the set speed's ratio, the number the
+# screen shows as the set speed; the curve and navigation turn caps as before. KOVA: 카메라·구간·방지턱은 계기판 숫자로(커브·회전 그대로).
+CLUSTER_REASONS = (CAMERA, BUMP)
 
 
 class LimitDisplay:
@@ -73,6 +78,12 @@ class LimitDisplay:
     if self.enabled:
       reason = CAP_REASONS.get(source, NONE) if followed and not recovery else NONE
       cap_kph, set_kph = (caps.get(source) or 0.0) * CV.MS_TO_KPH, v_cruise * CV.MS_TO_KPH
+      if reason in CLUSTER_REASONS:
+        try:
+          ratio = set_speed_ratio(sm['carState']) or 1.0
+        except (AttributeError, KeyError, TypeError):  # inputs without carState (tests, tools): as before
+          ratio = 1.0
+        cap_kph, set_kph = cap_kph / ratio, set_kph / ratio
       if reason != NONE and isfinite(cap_kph) and cap_kph > 0 and (reason == self.cap_reason or cap_kph < set_kph - OFF_KPH):
         candidate = (min(cap_kph, set_kph), reason)
       self.cap_reason = candidate[1] if candidate else NONE

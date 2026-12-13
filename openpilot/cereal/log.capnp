@@ -1341,6 +1341,8 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   # target or the road speed limit holds the comma target under the set speed (kovapilot/longitudinal/limit_display.py): that
   # target, whole km/h (0 none), and its reason: 0 none, 1 speed camera, 2 section, 3 speed bump, 4 road limit, 5 curve,
   # 6 navigation turn. Only the comma screen reads them (kovapilot/display/limit_hud.py). KOVA: 제한 동안 콤마 화면 목표·까닭.
+  # kova_limitexactimpl_1214: for a speed camera, section or speed bump the cluster number (the cap / the set speed's wheel / cluster
+  # ratio, as the set speed on the screen); a curve or navigation turn the wheel speed as before. KOVA: 카메라·구간·방지턱은 계기판 숫자.
   kovaLimitTargetKph @43 :UInt8;
   kovaLimitReason @44 :UInt8;
 
@@ -2704,6 +2706,11 @@ struct KovaNavigation {
   # average (kovapilot/navigation/section_average.py), stage 1 = counted, shown and recorded only (applied false, no event, no control);
   # not active outside a zone. KOVA: 구간단속 평균 — 1단계 셈·표시·기록만(차 움직임 바뀜 0), 구간 밖은 active false.
   sectionAverage @23 :SectionAverage;
+  # KOVA kova_limitexactimpl_1214 (janpoo 12/14 00:49:36 '3. 더함'): the speed the app (TMAP) reports now, km/h as sent - the v2 speed
+  # item's current_kph, else the legacy UDP 7706 nPosSpeed (carrot_navi_api.md 5.2, carrot_serv) - recorded only, nothing reads it
+  # (no control, no screen); -1 none. The Float32 takes the free half word of the data section, so a message without it keeps
+  # its logged bytes. KOVA: 앱(TMAP)이 보낸 지금 속도 — 기록만(제어·화면 0), -1 없음.
+  appSpeedKph @24 :Float32 = -1.0;
 
   # KOVA kova_sectionavgimpl_1213: km/h on the actual speed basis unless named raw; -1 unknown. KOVA: 실제 속도 기준, -1 모름.
   struct SectionAverage {

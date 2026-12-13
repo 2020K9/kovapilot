@@ -15,7 +15,7 @@ import math
 import secrets
 import threading
 
-from openpilot.kovapilot.navigation.kova_navi_udp import SDI_DEFAULTS, AppSection, SdiItem, _integer, app_section, select_items
+from openpilot.kovapilot.navigation.kova_navi_udp import SDI_DEFAULTS, AppSection, SdiItem, _integer, app_section, app_speed, select_items
 
 
 PORT = 7714
@@ -279,6 +279,8 @@ class Snapshot:
   crossroad_received_ns: int | None = None
   # KOVA kova_sectionavgimpl_1213: the speed item's section inside it (kova_navi_udp.app_section, 50 km) for the zone average only
   section: AppSection | None = None
+  # KOVA kova_limitexactimpl_1214: the fresh speed item's current_kph as sent (app_speed), recorded only. KOVA: 앱이 본 지금 속도.
+  app_speed_kph: float | None = None
 
 
 def parse_lane(value) -> tuple[int, int]:
@@ -477,6 +479,7 @@ class V2Receiver:
         speed_sequence=speed.sequence if speed is not None else None,
         speed_items=tuple(select_items(values)) if speed else (),
         section=section_fields(app_section(values), speed_value) if speed else None,
+        app_speed_kph=app_speed(_dict(speed_value).get("current_kph")),
         speed_received_ns=speed.received_ns if speed is not None else None,
         road_limit_kph=road_limit_kph(speed_value),
         current=parse_guide(current.value) if current is not None and current.present else Guide(),

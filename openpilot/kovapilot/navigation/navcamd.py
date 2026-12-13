@@ -279,6 +279,10 @@ class NavCamera:
     section = self.section_average.record(now_ns, self.odo_m)
     if section is not None:
       state["sectionAverage"] = section
+    # KOVA kova_limitexactimpl_1214 (janpoo 12/14 00:49:36 '3. 더함'): the speed the app reports now, recorded only (schema default -1: none)
+    speed_kph = snapshot.app_speed_kph if self.v2_live else (self.app.speed_kph if legacy else None)
+    if speed_kph is not None:
+      state["appSpeedKph"] = speed_kph
     if not self.v2_live:
       return state
     travelled = self.odo_m - self.guide_anchor[1] if self.guide_anchor is not None else 0.0

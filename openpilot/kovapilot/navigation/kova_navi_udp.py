@@ -83,6 +83,14 @@ def _integer(value) -> int:
   raise ValueError("not an integer")
 
 
+def app_speed(value) -> float | None:
+  """KOVA kova_limitexactimpl_1214 (janpoo 12/14 00:49:36 '3. 더함'): the app's current speed, km/h as sent (v2 speed current_kph, UDP
+  7706 nPosSpeed), recorded only; None unless a finite number 0-300 (carrot_navi_cereal currentKph). KOVA: 앱이 본 지금 속도(기록만)."""
+  if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= 300:
+    return None
+  return float(value)
+
+
 @dataclass(frozen=True)
 class SdiItem:
   kind: str  # camera, rear_camera, section, bump
@@ -109,6 +117,7 @@ class Packet:
   sdi: bool
   items: tuple[SdiItem, ...] = ()
   section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: app_section of the SDI fields
+  speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: nPosSpeed (app_speed)
 
 
 def parse_packet(data: bytes) -> Packet | None:
@@ -129,7 +138,7 @@ def parse_packet(data: bytes) -> Packet | None:
     values = {key: SDI_DEFAULTS[key] if document.get(key) is None else _integer(document[key]) for key in SDI_FIELDS}
   except (ValueError, OverflowError):
     return None
-  return Packet(True, tuple(select_items(values)), app_section(values))
+  return Packet(True, tuple(select_items(values)), app_section(values), app_speed(document.get("nPosSpeed")))
 
 
 def _item(kind: str, speed_kph: float, distance_m: int) -> SdiItem | None:
@@ -306,6 +315,7 @@ class KovaNaviApp:
   last_sdi_ns: int | None = None
   remote: tuple[str, int] | None = None
   section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: the section of the last SDI packet (app_section)
+  speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: the last packet's nPosSpeed (app_speed), recorded only
 
   def receive(self, data: bytes, address: tuple[str, int], now_ns: int, odo_m: float,
               network: ipaddress.IPv4Network | None, observe: bool = True) -> str:
@@ -315,7 +325,7 @@ class KovaNaviApp:
     packet = parse_packet(data)
     if packet is None:
       return "rejected_packet"
-    self.last_packet_ns, self.remote = now_ns, address
+    self.last_packet_ns, self.remote, self.speed_kph = now_ns, address, packet.speed_kph
     if packet.sdi and observe:
       self.last_sdi_ns = now_ns
       self.section = packet.section  # KOVA kova_sectionavgimpl_1213
