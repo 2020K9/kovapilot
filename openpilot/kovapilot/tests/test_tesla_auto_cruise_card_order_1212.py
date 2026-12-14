@@ -94,13 +94,15 @@ def test_setting_on_the_first_press(device, monkeypatch, alpha_long):
     return actuators, sends
   harness.CI.apply = apply
   harness.run(1.5)  # standby, menu off, 40 km/h, no accelerator
-  rows = harness.run(0.5, gas=True)
+  # KOVA kova_teslaliftfix_1214 (janpoo 12/14 21:38:52 '2. A'): none while held, the press at the release (it was the press) / 밟는 동안 0, 뗄 때
+  assert presses(harness.run(0.5, gas=True)) == 0
+  rows = harness.run(0.5)
   assert presses(rows) == 1
   first = next(i for i, (_, ours) in enumerate(rows) if ours)
   assert first <= 40  # within 0.4 s
   assert [(bytes(s[1]), s[2]) for s in rows[first][1]] == [(PRESS_FRAME, CANBUS.vehicle)]
   assert results == [True]  # panda let it through
-  assert presses(harness.run(2.0, gas=True)) == 0  # held: once
+  assert presses(harness.run(2.0)) == 0  # released: once
 
 
 @pytest.mark.parametrize("alpha_long", [False, True])
