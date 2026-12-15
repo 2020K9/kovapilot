@@ -4,6 +4,7 @@ from math import isfinite
 import numpy as np
 
 import openpilot.cereal.messaging as messaging
+from openpilot.cereal import log  # KOVA kova_up10_1215: the old aggressive boost (ACCEL_BOOST off)
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
@@ -32,11 +33,13 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (A_CH
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
+from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
+AGGRESSIVE_ACCEL_BOOST = 0.1  # m/s^2  # KOVA kova_up10_1215: master-jh aggressive boost while upstream_v10.ACCEL_BOOST is off
 # Hard floor for a speed cap that was planned with a stronger deceleration (stock navigation cameras).
 A_SPEED_CAP_MIN = -1.2
 # Such a cap ends a stronger deceleration; when the follower dips under it, climb back as
@@ -233,6 +236,11 @@ class LongitudinalPlanner:
     output_should_stop_mpc = should_stop(v_ego, output_a_target_mpc)
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
+    # KOVA kova_up10_1215 (asked 1): without comma AccelBoost the master-jh aggressive boost, as before 1.0. KOVA: 끔이면 옛 공격 +0.1.
+    if not upstream_v10.ACCEL_BOOST and personality == log.LongitudinalPersonality.aggressive:
+      speed_scale = np.interp(v_ego, [5.0, 10.0], [0.0, 1.0])
+      accel_scale = np.interp(output_a_target_e2e, [-1.0, -0.5], [0.0, 1.0])
+      output_a_target_e2e += AGGRESSIVE_ACCEL_BOOST * speed_scale * accel_scale
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
     a_cruise_prev = self.a_cruise
@@ -268,7 +276,8 @@ class LongitudinalPlanner:
     # KOVA kova_up10_1215 (janpoo 12/16 07:29 1.0 위에 우리 기능): the model value before comma's AccelBoost, for the free road raise hold
     # reasons below ('the model brakes' is judged on the model, not the boosted value). KOVA: 부풀리기 전 모델 값(빈 길 올림 쉼 판단용).
     a_e2e_model = output_a_target_e2e
-    output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    if upstream_v10.ACCEL_BOOST:  # KOVA kova_up10_1215 (asked 1): comma AccelBoost only when turned on
+      output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     # KOVA kova_up10_1215: our lane change raise after comma's AccelBoost, so the boost does not scale our raise (its max with the
     # model value as before). KOVA: 우리 차선 변경 올림을 AccelBoost 뒤로(올림을 10~20 % 더 부풀리지 않게, 모델 값과 max 그대로).
     output_a_target_e2e = self.update_lane_change_raise(v_ego, output_a_target_e2e)
