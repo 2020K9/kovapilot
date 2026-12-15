@@ -26,7 +26,7 @@ _services: dict[str, tuple] = {
   "temperatureSensor": (True, 2., 200),
   "deviceState": (True, 2., 1),
   "chestnutState": (True, 10., 1),
-  "chestnutGpuState": (False, 10.),
+  "chestnutGpuState": (True, 10.),  # KOVA kova_bigmodelnan_1213: eGPU temperature/power in the rlog only (no qlog decimation) / rlog 만
   "touch": (True, 20., 1),
   "can": (True, 100., 2053, QueueSize.BIG),  # decimation gives ~3 msgs in a full segment
   "controlsState": (True, 100., 10, QueueSize.MEDIUM),
@@ -54,6 +54,10 @@ _services: dict[str, tuple] = {
   "gpsLocation": (True, 1., 1),
   "navInstruction": (True, 1., 10),
   "navRoute": (True, 0.),
+  "kovaCameraEvents": (True, 0.),
+  "kovaNavigation": (True, 5.),
+  "kovaLaneLine": (True, 2.5),  # KOVA kovalaned, rlog only (no qlog decimation, as kovaNavigation)
+  "kovaRoadLimitSync": (True, 100.),  # KOVA card road speed limit sync state for plannerd (kova_speedfix_1204), rlog only
   "ubloxGnss": (True, 10.),
   "qcomGnss": (True, 2.),
   "clocks": (True, 0.1, 1),
