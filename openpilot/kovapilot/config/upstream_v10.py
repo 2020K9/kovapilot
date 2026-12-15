@@ -13,3 +13,7 @@ DM_SLEEP_LOCKOUT = False
 # asked 1: comma AccelBoost (#39248, #39440: standard +0.15 m/s^2 and 10 % of the model's acceleration on a clear road, aggressive +0.3 and 20 %).
 # Off: the master-jh aggressive boost (+0.1 m/s^2). KOVA: 빈 길 가속 올림(끔 = 옛 공격 +0.1).
 ACCEL_BOOST = False
+
+# asked 2: comma relaxed gap 1.45 s like standard (#39440). Off: ours, relaxed 1.75 s (2.0 / 1.75 / 1.45 / 1.25 for the four levels).
+# KOVA: 여유 간격 1.45초(끔 = 우리 1.75초).
+GAP_RELAXED_145 = False

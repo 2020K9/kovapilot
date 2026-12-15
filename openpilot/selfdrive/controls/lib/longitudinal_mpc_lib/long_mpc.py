@@ -16,6 +16,7 @@ else:
   from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.acados_ocp_solver_pyx import AcadosOcpSolverCython
 
 from casadi import SX, vertcat
+from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
 
 MODEL_NAME = 'long'
 LONG_MPC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -76,8 +77,12 @@ def get_jerk_factor(personality=log.LongitudinalPersonality.standard):
 
 
 def get_T_FOLLOW(personality=log.LongitudinalPersonality.standard):
+  # KOVA kova_up10_1215: our fourth level (moreRelaxed) 2.0 s; relaxed is comma 1.0's 1.45 s only with upstream_v10.GAP_RELAXED_145 on (asked 2),
+  # off our 1.75 s. KOVA: 4칸 2.0초, 여유는 끔이면 우리 1.75초(켜면 순정 1.45초).
   if personality==log.LongitudinalPersonality.moreRelaxed:
     return 2.0
+  elif personality==log.LongitudinalPersonality.relaxed and not upstream_v10.GAP_RELAXED_145:
+    return 1.75
   elif personality in (log.LongitudinalPersonality.relaxed, log.LongitudinalPersonality.standard):
     return 1.45
   elif personality==log.LongitudinalPersonality.aggressive:
