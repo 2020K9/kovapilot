@@ -8,7 +8,9 @@ PLAN_GATE = [-0.5, 1.0]  # m/s the plan runs ahead of holding the current speed:
 
 def get_accel_boost(personality=log.LongitudinalPersonality.standard):
   # extra accel on top of the model's in m/s^2, and the extra fraction of the model's accel when speeding up
-  if personality==log.LongitudinalPersonality.relaxed:
+  # KOVA kova_up10_1215: our fourth level (moreRelaxed) like relaxed, so AccelBoost never stops the planner with
+  # NotImplementedError on a car with four gap levels. KOVA: 4칸(더 여유)은 여유와 같이 0 — 4칸 차에서 계획기가 멈추지 않게.
+  if personality in (log.LongitudinalPersonality.moreRelaxed, log.LongitudinalPersonality.relaxed):
     return 0.0, 0.0
   elif personality==log.LongitudinalPersonality.standard:
     return 0.15, 0.1
