@@ -264,10 +264,12 @@ class NavCamera:
 
   def set_mobile_camera(self, on: bool) -> None:
     """KOVA kova_mobilecam_1215 (janpoo 12/15 08:48:34 '2. A'): the app's mobile cameras as fixed ones (on) or not, from its next
-    report (UDP 7706 and v2). One followed when it is turned off is no longer reported: farther than LOST_HOLD_M it is cleared,
+    report (UDP 7706, v2 and nMirror2 3843). One followed when it is turned off is no longer reported: farther than LOST_HOLD_M it is cleared,
     nearer it is followed until passed (EventTracker, as any camera the app stops reporting).
     KOVA: 다음 앱 보고부터 — 끄면 쫓던 이동식은 '보고 끊김'(50 m 밖 바로 풀림·안이면 지날 때까지, 새 규칙 0)."""
-    self.app.mobile_camera = self.v2.mobile_camera = bool(on)
+    # KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): nMirror2 (UDP 3843) too, from its next report (the same tracker).
+    # KOVA: nMirror2 도 같은 칸 — 다음 보고부터, 끄면 같은 '보고 끊김'(같은 tracker).
+    self.app.mobile_camera = self.v2.mobile_camera = self.nmirror.mobile_camera = bool(on)
 
   def step(self, now_ns: int) -> list[dict]:
     snapshot = self.snapshot = self.v2.snapshot(now_ns)

@@ -23,8 +23,10 @@ import socket
 import struct
 
 from openpilot.common.swaglog import cloudlog
+# KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): + MOBILE_CAMERA_TYPE, the mobile camera slowdown for nMirror2 too (_sdi_type).
+# KOVA: 이동식 카메라 감속 칸을 nMirror2 도(이동식 종류 7).
 from openpilot.kovapilot.navigation.kova_navi_udp import (APP_TIMEOUT_NS, BUMP_TYPE, CAMERA_TYPES, MAX_DISTANCE_M, MAX_LIMIT_KPH,
-                                                         MIN_LIMIT_KPH, REAR_CAMERA_TYPES, SDI_DEFAULTS, SECTION_REPORT_MAX_M,
+                                                         MIN_LIMIT_KPH, MOBILE_CAMERA_TYPE, REAR_CAMERA_TYPES, SDI_DEFAULTS, SECTION_REPORT_MAX_M,
                                                          SECTION_TYPE, AppSection, EventTracker, app_section, lan_peer,
                                                          select_items)
 
@@ -65,8 +67,12 @@ def _within(value, low: float, high: float) -> int:
   return int(number) if number is not None and low <= number <= high else 0
 
 
-def _sdi_type(value) -> int:
+def _sdi_type(value, mobile_camera: bool = False) -> int:
+  # KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): with the mobile camera slowdown on, the mobile camera (7) is the fixed one (0).
+  # KOVA: 칸 켬이면 이동식 7 = 고정식 0 — 값 규칙은 다른 종류와 같음(글자 "7"·7.5·참거짓은 켬이어도 버림).
   number = _number(value)
+  if mobile_camera and number == MOBILE_CAMERA_TYPE:
+    return 0
   return int(number) if number is not None and number.is_integer() and int(number) in SDI_TYPES else -1
 
 
@@ -92,6 +98,9 @@ class NmirrorApp:
   sample: tuple | None = None  # the v2 rear camera sample: (key, start odo m, last odo m)
   outbox: list[bytes] = field(default_factory=list)  # echo answers to peer
   dropped: int = 0  # datagrams from another address while one is caught
+  # KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): the mobile camera slowdown on (navcamd), from the next report; lose() keeps it.
+  # KOVA: 이동식 카메라 감속 칸(navcamd 가 넘김) — 다음 보고부터, 폰이 끊겨도(lose) 그대로(설정이라).
+  mobile_camera: bool = False
 
   def caught(self, now_ns: int) -> bool:
     return self.peer is not None and self.last_packet_ns is not None and 0 <= now_ns - self.last_packet_ns <= APP_TIMEOUT_NS
@@ -132,7 +141,9 @@ class NmirrorApp:
     highway = road.get("is_highway")
     if isinstance(highway, (bool, int)) and highway in (0, 1):
       self.road_category = 0 if highway else NOT_MOTORWAY  # roadcate 0: a motorway, bumps are ignored there
-    sdi_type = _sdi_type(road.get("cam_type"))
+    # KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): a mobile camera (7) as the fixed one (0) while the slowdown is on.
+    # KOVA: 칸 켬이면 이동식 7 도 고정식 0 과 같은 항목·거리·제한·끝(구간 칸과 오면 nSdiPlusType 0).
+    sdi_type = _sdi_type(road.get("cam_type"), self.mobile_camera)
     hold = None
     if sdi_type in REAR_CAMERA_TYPES | NMIRROR_REAR_TYPES and road.get("cam_rear_hold_dist") is not None:
       distance, hold = self._rear_distance(road, sdi_type, odo_m, v_ego)
