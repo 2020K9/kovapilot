@@ -253,7 +253,9 @@ def test_offroad_same_as_before(levels, personality):
 
 @pytest.mark.parametrize("state", [ENGAGED, OVERRIDING, DISENGAGED], ids=["engaged", "overriding", "disengaged"])
 def test_not_drawn_without_longitudinal_or_before_selfdrive_state(state):
-  assert all(f == [] for f in Drive(has_long=False).frames(50, state))
+  # KOVA kova_up10_1215 (janpoo 12/16 07:14 '2번', 07:29 ④): without openpilot longitudinal comma 1.0 draws its stock-ACC speed dial
+  # (158555d9c) here; our pictures (lead car, gap bars) are still not drawn. KOVA: 종방향 없으면 순정 다이얼만, 우리 그림은 안 그림.
+  assert all(all(c.name == "speed_dial" for c in f) for f in Drive(has_long=False).frames(50, state))
   assert all(f == [] for f in Drive(received=False).frames(50, state))
 
 
