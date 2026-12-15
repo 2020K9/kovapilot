@@ -8,6 +8,7 @@ import pytest
 from opendbc.car.structs import car
 
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config import kova_params
 from openpilot.kovapilot.config.kova_params import KOVA_PARAMS_KEY, KovaParamsStore, load_bundled_catalog
@@ -189,11 +190,11 @@ def run_replay(monkeypatch, personality, *, native=True, intervention=None, chan
   monkeypatch.setattr(plannerd, "Params", lambda: backend)
   monkeypatch.setattr(plannerd, "config_realtime_process", Mock())
   monkeypatch.setattr(plannerd, "LaneDepartureWarning", lambda: SimpleNamespace(update=Mock(), left=False, right=False))
-  monkeypatch.setattr(plannerd, "publish_applied_curve_slowdown", Mock())
+  monkeypatch.setattr(kova_plannerd, "publish_applied_curve_slowdown", Mock())
   monkeypatch.setattr(plannerd.LongitudinalPlanner, "update", spy)
   monkeypatch.setattr(plannerd.messaging, "SubMaster", lambda *args, **kwargs: inputs)
   monkeypatch.setattr(plannerd.messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(send=send))
-  monkeypatch.setattr(plannerd.time, "monotonic_ns", lambda: now)
+  monkeypatch.setattr(kova_plannerd.time, "monotonic_ns", lambda: now)
   with pytest.raises(Finished):
     plannerd.main()
   monkeypatch.setattr(plannerd.LongitudinalPlanner, "update", planner_update)

@@ -13,6 +13,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.kovapilot.bridges import camera_runtime
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, CAMERA_KIND, CAMERA_EVENT_SERVICE, ROAD_LIMIT_KIND, CameraRuntime
 from openpilot.kovapilot.navigation import navcamd
 from openpilot.kovapilot.navigation.navcamd import NAVIGATION_SERVICE, NavCamera, camera_message
@@ -359,17 +360,17 @@ def run_plannerd(monkeypatch, folder, *, changes, frames=6, with_path=True):
   inputs.update = update
   monkeypatch.setattr(plannerd, "Params", Params)
   monkeypatch.setattr(plannerd, "config_realtime_process", Mock())
-  monkeypatch.setattr(plannerd, "read_profiles", lambda params: dict(ROAD_ON))
-  monkeypatch.setattr(plannerd, "LiveProfiles", LiveProfiles)
+  monkeypatch.setattr(kova_plannerd, "read_profiles", lambda params: dict(ROAD_ON))
+  monkeypatch.setattr(kova_plannerd, "LiveProfiles", LiveProfiles)
   monkeypatch.setattr(plannerd, "LaneDepartureWarning", lambda: SimpleNamespace(update=Mock(), left=False, right=False))
   monkeypatch.setattr(plannerd, "LongitudinalPlanner", lambda CP: SimpleNamespace(update=Mock(), publish=Mock()))
-  monkeypatch.setattr(plannerd, "CurveSlowdownPreference", lambda *args: SimpleNamespace(poll=lambda *a, **k: None))
-  monkeypatch.setattr(plannerd, "publish_applied_curve_slowdown", Mock())
+  monkeypatch.setattr(kova_plannerd, "CurveSlowdownPreference", lambda *args: SimpleNamespace(poll=lambda *a, **k: None))
+  monkeypatch.setattr(kova_plannerd, "publish_applied_curve_slowdown", Mock())
   monkeypatch.setattr(plannerd.messaging, "SubMaster", lambda *args, **kwargs: inputs)
   monkeypatch.setattr(plannerd.messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(send=Mock()))
   monkeypatch.setattr(plannerd.messaging, "sub_sock", lambda *args, **kwargs: object())
   monkeypatch.setattr(plannerd.messaging, "recv_one_or_none", lambda sock: None)
-  monkeypatch.setattr(plannerd.time, "monotonic_ns", lambda: inputs.frame * 50_000_000)
+  monkeypatch.setattr(kova_plannerd.time, "monotonic_ns", lambda: inputs.frame * 50_000_000)
   with pytest.raises(Done):
     plannerd.main()
   return seen, list(start)

@@ -438,7 +438,8 @@ def test_with_guidance_bit_for_bit_as_before(monkeypatch):
 def test_signal_and_crossroad_distances_are_recorded_but_do_not_change_the_raise():
   import openpilot.selfdrive.controls.lib.longitudinal_planner as lpm
   import openpilot.selfdrive.controls.plannerd as plannerd
-  for module in (fa, lpm, plannerd):
+  import openpilot.kovapilot.addon.plannerd as kova_plannerd  # kova_up10_1215 3부: the moved body too
+  for module in (fa, lpm, plannerd, kova_plannerd):
     source = inspect.getsource(module)
     assert "trafficSignalDistanceM" not in source and "crossroadDistanceM" not in source
 

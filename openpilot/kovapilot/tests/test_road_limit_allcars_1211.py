@@ -36,7 +36,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MIN, VCruiseHelper
 
 HYUNDAI = car.CarParams(brand="hyundai", openpilotLongitudinalControl=True, pcmCruise=False)
 TESLA = car.CarParams(brand="tesla", openpilotLongitudinalControl=True, pcmCruise=True, alphaLongitudinalAvailable=True)
-PLANNERD = Path(__file__).resolve().parents[2] / "selfdrive" / "controls" / "plannerd.py"
+PLANNERD = Path(__file__).resolve().parents[2] / "kovapilot" / "addon" / "plannerd.py"
 
 
 class TeslaCard(Card):

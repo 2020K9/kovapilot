@@ -25,6 +25,7 @@ from opendbc.car.structs import car
 from opendbc.car.tesla.values import CarControllerParams as TeslaCCP
 from opendbc.car.values import BRANDS, PLATFORMS
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges import camera_runtime
 from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, CAMERA_KIND, PROFILE_KEYS, ROAD_LIMIT_KIND
@@ -289,14 +290,14 @@ def run_plannerd(monkeypatch, folder, CP, values, *, frames=6, base=False):
   inputs.update = update
   monkeypatch.setattr(plannerd, "Params", Params)
   monkeypatch.setattr(plannerd, "config_realtime_process", Mock())
-  monkeypatch.setattr(plannerd, "LiveProfiles", lambda params, profiles: SimpleNamespace(poll=lambda now_ns: None))
-  monkeypatch.setattr(plannerd, "CameraRuntime", Runtime)
-  monkeypatch.setattr(plannerd, "CurveRuntime", lambda limits: Slow(14.0))
-  monkeypatch.setattr(plannerd, "NavTurnRuntime", lambda limits: Slow(12.0))
-  monkeypatch.setattr(plannerd, "CurveSlowdownPreference", Preference)
-  monkeypatch.setattr(plannerd, "publish_applied_curve_slowdown", lambda enabled, supported, key: out.reports.append((key, enabled, supported)))
-  monkeypatch.setattr(plannerd, "LaunchRuntime", launch)
-  monkeypatch.setattr(plannerd, "LaneChangeSpeed", lane_change)
+  monkeypatch.setattr(kova_plannerd, "LiveProfiles", lambda params, profiles: SimpleNamespace(poll=lambda now_ns: None))
+  monkeypatch.setattr(kova_plannerd, "CameraRuntime", Runtime)
+  monkeypatch.setattr(kova_plannerd, "CurveRuntime", lambda limits: Slow(14.0))
+  monkeypatch.setattr(kova_plannerd, "NavTurnRuntime", lambda limits: Slow(12.0))
+  monkeypatch.setattr(kova_plannerd, "CurveSlowdownPreference", Preference)
+  monkeypatch.setattr(kova_plannerd, "publish_applied_curve_slowdown", lambda enabled, supported, key: out.reports.append((key, enabled, supported)))
+  monkeypatch.setattr(kova_plannerd, "LaunchRuntime", launch)
+  monkeypatch.setattr(kova_plannerd, "LaneChangeSpeed", lane_change)
   monkeypatch.setattr(plannerd, "LaneDepartureWarning", lambda: SimpleNamespace(update=Mock(), left=False, right=False))
   monkeypatch.setattr(plannerd, "LongitudinalPlanner", lambda CP: SimpleNamespace(update=lambda sm, **kw: out.calls.append(kw),
                                                                                   publish=Mock()))
@@ -304,13 +305,13 @@ def run_plannerd(monkeypatch, folder, CP, values, *, frames=6, base=False):
   monkeypatch.setattr(plannerd.messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(send=Mock()))
   monkeypatch.setattr(plannerd.messaging, "sub_sock", lambda *args, **kwargs: object())
   monkeypatch.setattr(plannerd.messaging, "recv_one_or_none", lambda sock: None)
-  monkeypatch.setattr(plannerd.time, "monotonic_ns", lambda: inputs.frame * FRAME_NS)
+  monkeypatch.setattr(kova_plannerd.time, "monotonic_ns", lambda: inputs.frame * FRAME_NS)
   if base:
-    monkeypatch.setattr(plannerd, "decel_targets", stock_plan.longitudinal_addons)
+    monkeypatch.setattr(kova_plannerd, "decel_targets", stock_plan.longitudinal_addons)
   with pytest.raises(Done):
     plannerd.main()
   if base:
-    monkeypatch.setattr(plannerd, "decel_targets", stock_plan.decel_targets)
+    monkeypatch.setattr(kova_plannerd, "decel_targets", stock_plan.decel_targets)
   return out
 
 
@@ -351,7 +352,7 @@ def test_plannerd_launch_lane_change_and_road_limit_follow_keep_the_old_judgemen
   assert (hyundai.launch, hyundai.lane_change) == (1, 1)
   assert (tesla.launch, tesla.lane_change) == (0, 0)  # no launch or lane change speed (D7) on Tesla
   assert {kind for kind, _, _ in tesla.made} >= {CAMERA_KIND, BUMP_KIND}
-  source = inspect.getsource(plannerd.main)
+  source = inspect.getsource(plannerd.main) + inspect.getsource(kova_plannerd)
   assert "launch_supported = longitudinal_supported and not CP.pcmCruise and not CP.notCar" in source
   assert "LaneChangeSpeed(CP, params) if longitudinal_supported and not CP.radarUnavailable else None" in source
   door = "road_limit_follow = (RoadLimitFollow() if longitudinal_supported and road_limit_sync_supported(CP) and road_limit_cap_allowed(CP)"

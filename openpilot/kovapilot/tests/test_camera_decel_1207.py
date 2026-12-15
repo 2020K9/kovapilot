@@ -286,7 +286,7 @@ def test_bumps_road_limits_and_stock_navigation_as_before():
     assert caps[0] == caps[1]
     assert caps[0][0][1] == STOCK_NAVI_DECEL_MPS2
   # plannerd: only the speed camera kind gets the 100 m finish and A_SPEED_CAP_MIN
-  source = (Path(__file__).resolve().parents[2] / "selfdrive" / "controls" / "plannerd.py").read_text()
+  source = (Path(__file__).resolve().parents[2] / "kovapilot" / "addon" / "plannerd.py").read_text()
   assert "camera_kind = kind == CAMERA_KIND" in source
   assert "kind=kind, min_finish_m=CAMERA_MIN_FINISH_M if camera_kind else 0.0," in source
   assert "max_decel_mps2=-A_SPEED_CAP_MIN if camera_kind else None) if profile and isfinite(delay) and delay >= 0.0 else None" in source

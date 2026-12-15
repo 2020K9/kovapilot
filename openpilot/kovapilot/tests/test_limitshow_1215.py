@@ -19,6 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, CAMERA_KIND
 from openpilot.kovapilot.bridges.nav_turn_runtime import NavTurnRuntime
@@ -338,7 +339,7 @@ def test_plan_and_other_fields_as_before(CP):
 def test_plannerd_gives_the_targets_and_the_planner_passes_them_on():
   from openpilot.selfdrive.controls import plannerd
   from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
-  assert "limit_targets=limit_targets(camera, bump, curve, nav_turn))" in inspect.getsource(plannerd.main)
+  assert "limit_targets=limit_targets(camera, bump, curve, nav_turn))" in inspect.getsource(plannerd.main) + inspect.getsource(kova_plannerd)
   assert "targets=limit_targets)" in inspect.getsource(lp.LongitudinalPlanner.update)
 
 

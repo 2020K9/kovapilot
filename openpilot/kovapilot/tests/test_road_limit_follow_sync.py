@@ -176,7 +176,7 @@ def test_plannerd_gives_the_cruise_speed_only_while_sync_2_follows():
 
 def test_plannerd_gates_only_the_road_limit_runtime():
   # the speed camera and speed bump runtimes get the cruise speed as before (their caps and recovery unchanged)
-  src = (Path(__file__).resolve().parents[2] / "selfdrive" / "controls" / "plannerd.py").read_text()
+  src = (Path(__file__).resolve().parents[2] / "kovapilot" / "addon" / "plannerd.py").read_text()
   assert "camera.speed_cap(sm.logMonoTime['modelV2'], sm['carState'].vEgo, cruise_speed)" in src
   assert "bump.speed_cap(sm.logMonoTime['modelV2'], sm['carState'].vEgo, cruise_speed)" in src
   assert "road_limit_cruise = road_limit_follow.cruise(cruise_speed, now_ns)" in src

@@ -24,6 +24,7 @@ from opendbc.car.interfaces import ACCEL_MAX
 from opendbc.car.structs import car
 
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 import openpilot.kovapilot.config.personality_weights as pw
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
@@ -309,6 +310,6 @@ def test_cruise_constants_and_plannerd_runtimes_unchanged():
   assert A_SPEED_CAP_MIN == -1.2
   assert J_CRUISE_VALS == [1.6, 1.2, 0.8, 0.6] and J_CRUISE_BP == [0., 10.0, 25., 40.]
   assert CRUISE_ACCEL_RESPONSE_TIME == 1.0
-  source = inspect.getsource(plannerd.main)
+  source = inspect.getsource(plannerd.main) + inspect.getsource(kova_plannerd)
   assert "CameraRuntime(profile, decel_limit_mps2=-A_CRUISE_MIN" in source
   assert "CurveLimits(decel_mps2=-A_CRUISE_MIN" in source

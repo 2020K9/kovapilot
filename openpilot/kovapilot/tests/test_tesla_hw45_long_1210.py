@@ -23,6 +23,7 @@ from opendbc.car.tesla.tests.test_gen2_layout import gen2_fingerprint, get_param
 from opendbc.car.tesla.tests.test_tesla_hw45_long_1210 import ACC_CANCEL, ENABLED, STANDBY, Drive
 from opendbc.car.tesla.values import CAR
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.kovapilot.config import setting_conditions as sc
 from openpilot.kovapilot.config.personality_weights import mpc_jerk_factor
 from openpilot.kovapilot.longitudinal.stock_plan import longitudinal_addons, stock_plan_only
@@ -91,7 +92,7 @@ def test_additions_off_on_tesla_only():
   # navcamd (profiles {}, no live profiles) and plannerd (every speed runtime, curve and turn slowdown, launch, lane change speed)
   # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '4.응'): navcamd reads the profiles with decel_targets twice. KOVA: navcamd 는 새 판단 2번
   assert inspect.getsource(navcamd.main).count("if decel_targets(CP) else") == 2
-  assert "longitudinal_supported = longitudinal_addons(CP)" in inspect.getsource(plannerd.main)
+  assert "longitudinal_supported = longitudinal_addons(CP)" in inspect.getsource(plannerd.main) + inspect.getsource(kova_plannerd)
 
 
 def run_planner(brand: str, frames: int = 60, personality=P.standard, v_ego: float = 25.0, v_cruise_kph: float = 120.0, lead=None,

@@ -173,7 +173,7 @@ def test_the_accelerator_still_gives_no_cap():
 
 
 def test_plannerd_gives_the_ratio_to_the_camera_and_bump_runtimes_only():
-  source = (OPENPILOT / "selfdrive" / "controls" / "plannerd.py").read_text(encoding="utf-8")
+  source = (OPENPILOT / "kovapilot" / "addon" / "plannerd.py").read_text(encoding="utf-8")
   assert "ratio = set_speed_ratio(sm['carState'])" in source and "for runtime in (camera, bump):" in source
   assert source.count(".cluster_ratio") == 1  # the road limit runtime keeps None: its targets as before
   for name in ("kovapilot/longitudinal/road_limit_sync.py", "kovapilot/bridges/road_limit_sync.py", "selfdrive/car/cruise.py"):
