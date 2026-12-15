@@ -21,3 +21,7 @@ GAP_RELAXED_145 = False
 # asked 3: comma 'force small model' (b4d203e31). Off: the big (eGPU) model when it is there, as master-jh (janpoo 12/07 10:17 '안 따름').
 # KOVA: 작은 모델 강제(끔 = 큰 모델 그대로). 켜면 test_onroad 의 큰 모델 시험 둘도 건너뜀.
 SMALL_MODEL_FORCED = False
+
+# asked 4: comma lead prediction blending in the MPC (#39445, #39525: the model's lead acceleration mixed into the radar lead when
+# modelProb > 0.5, back to radar when it must brake hard). Off: the radar lead only, as master-jh. KOVA: 앞차 예측 섞기(끔 = 레이더만).
+LEAD_MODEL_BLEND = False

@@ -204,7 +204,9 @@ class LongitudinalPlanner:
                               [LIMIT_COST, LIMIT_COST, LIMIT_COST, DANGER_ZONE_COST])
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality)
+      # KOVA kova_up10_1215 (asked 4): the model leads go to the MPC only with LEAD_MODEL_BLEND on; off it gets None, as comma's own
+      # non-openpilot-longitudinal branch below. KOVA: 끔이면 레이더 앞차만(지금 느낌).
+      self.mpc.update(sm['modelV2'] if upstream_v10.LEAD_MODEL_BLEND else None, sm['radarState'], personality=personality)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality)
