@@ -74,7 +74,7 @@ class Drive:
     self.ui, self.received, self.has_lead = ui, received, has_lead
     self.levels, self.personality = levels, personality
     self.now = 100.0
-    self.fade = StatusFade()
+    self.fade = StatusFade(0.1)  # KOVA kova_up10_1215: comma 1.0 StatusFade(rc), the 0.1 s the renderers use
     self.calls = []
     with self._patched():
       self.ind = LongIndicator()

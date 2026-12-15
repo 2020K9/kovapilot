@@ -83,7 +83,8 @@ def mpc_crash_cnt(lead_dict, v_ego, frames=5):
     setattr(rs.leadOne, k, v)
   for _ in range(frames):
     mpc.set_cur_state(v_ego, 0.0)
-    mpc.update(rs.as_reader(), personality=log.LongitudinalPersonality.standard)
+    # KOVA kova_up10_1215: comma 1.0 MPC update(modelV2, radarstate); None = the radar lead only, as before 1.0
+    mpc.update(None, rs.as_reader(), personality=log.LongitudinalPersonality.standard)
   return mpc.crash_cnt
 
 

@@ -61,7 +61,7 @@ class Drive:
     self.ui = ui
     self.received = received
     self.now = 100.0
-    self.fade = StatusFade()
+    self.fade = StatusFade(0.1)  # KOVA kova_up10_1215: comma 1.0 StatusFade(rc), the 0.1 s the renderers use
     with self._patched():
       self.hud = HudRenderer()
 

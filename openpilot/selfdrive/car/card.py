@@ -156,7 +156,9 @@ class Car:
       # continue onto next fingerprinting step in pandad
       self.params.put_bool("FirmwareQueryDone", True, block=True)
     else:
-      assert RI is not None
+      # KOVA kova_up10_1215: comma 1.0 put `assert RI is not None` here (a typing aid, cd230febd); our card runs without a radar
+      # interface (radarTracks from radartracksd) and our tests and replays build it with RI=None, so the assert is left out.
+      # KOVA: 레이더 없이(RI=None) 만드는 우리 시험·재생 때문에 순정 1.0 의 타입용 assert 는 뺌(동작 같음).
       self.CI, self.CP = CI, CI.CP
       self.RI = RI
 
