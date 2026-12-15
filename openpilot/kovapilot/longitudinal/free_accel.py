@@ -30,6 +30,7 @@ from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal.curve_slowdown import MIN_MOVING_SPEED_MPS
 from openpilot.kovapilot.longitudinal.nav_turn import GUIDANCE_TIMEOUT_NS, turn_points
 from openpilot.kovapilot.longitudinal.shadow import MAX_INPUT_AGE_NS
+from openpilot.kovapilot.navigation.guidance import guidance_reported
 
 Personality = log.LongitudinalPersonality
 # m/s^2 by driving personality, levels 1-4 (kova_accelup_1207, janpoo 2026-12-07 11:58:11 'raise the acceleration of every
@@ -94,11 +95,12 @@ def hold_reasons(*, a_e2e: float, should_stop_e2e: bool, model, radar_state, cap
 
 
 def guidance_known(navigation) -> bool:
-  """The navigation guidance the turn reason relies on: the WebSocket v2 app linked, guiding, on the route, with a
-  current guide point (navcamd drops it 4 s after the last guidance_current, kova_navi_v2.ITEM_TIMEOUT_NS).
-  Not guiding, no app (or only the legacy UDP app), no guide point, off route, no message: no guidance."""
+  """The navigation guidance the turn reason relies on: an app reporting guidance (navigation/guidance.py: the WebSocket v2
+  app, or from kova_navfill_1215 another with its guide values), guiding, on the route, with a current guide point (navcamd
+  drops it 4 s after the last report, kova_navi_v2.ITEM_TIMEOUT_NS). Not guiding, no app (or one without guide values), no
+  guide point, off route, no message: no guidance."""
   try:
-    return (str(navigation.source) == "kovaNaviV2" and bool(navigation.guidanceActive) and not navigation.offRoute and
+    return (guidance_reported(navigation) and bool(navigation.guidanceActive) and not navigation.offRoute and
             bool(navigation.current.valid))
   except AttributeError:
     return False

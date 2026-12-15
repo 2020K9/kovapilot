@@ -32,6 +32,8 @@ from openpilot.kovapilot.navigation.kova_navi_udp import (APP_TIMEOUT_NS, DISCOV
                                                          SDI_TIMEOUT_NS, KovaNaviApp, EventTracker, advertisement, lan_peer)
 from openpilot.kovapilot.navigation.kova_navi_v2 import Snapshot, V2Receiver, received_within
 from openpilot.kovapilot.navigation.kova_navi_v2_server import V2Server
+# KOVA kova_navfill_1215 (janpoo 12/15 16:49:01·16:54:43 'A'): every app's values in one shape (AppFrame), written by value.
+from openpilot.kovapilot.navigation.guidance import GUIDED_SOURCES, AppFrame
 # KOVA kova_nmirrorimpl_1215 (janpoo 12/15 13:13:31 '외부 앱은 먼저 잡히는 걸로하자'): nMirror2, always on (13:47:56 '설정 없이 항상').
 from openpilot.kovapilot.navigation.kova_navi_nmirror import NmirrorApp, NmirrorLink
 from openpilot.kovapilot.navigation.road_limit import RoadLimitTracker, valid_limit
@@ -67,6 +69,9 @@ APP_SECTION_PREFIX = "section-"
 # KOVA kova_nmirrorimpl_1215: the external navigation apps AppChoice picks from (the carrot modified TMAP over v2 7714 or UDP 7706,
 # nMirror2 over UDP 3843); another app joins this table. KOVA: 외부 앱 표 — 다음 앱(네이버 등)은 여기에 더함.
 EXTERNAL_APPS = ("tmap", "nmirror")
+# KOVA kova_navfill_1215: further apps, one guidance.AppReceiver class each (its name joins AppChoice, its source names the message);
+# none yet. KOVA: 새 앱 받는 쪽은 여기 한 줄(네이버 등 — 아직 0).
+EXTRA_RECEIVERS: tuple = ()
 
 
 class AppChoice:
@@ -124,8 +129,9 @@ def vehicle_navi_signal(CP) -> tuple[int, int] | None:
 
 
 def road_limit_choice(v2_live: bool, app_limit_kph: int, connected: bool, warning) -> float | None:
-  """The road speed limit followed: the v2 app while it reports, else the stock navigation while no app is connected
-  (carrot). The legacy UDP app carries no limit navcamd reads, so the stock one stays suppressed while it is connected."""
+  """The road speed limit followed: the followed app's while it sends one (v2_live: v2, nMirror2, or from kova_navfill_1215 UDP
+  7706 with a valid nRoadLimitSpeed, NavCamera._app_limit), else the stock navigation while no app is connected (carrot). An app
+  sending none keeps the stock one suppressed while it is connected."""
   if v2_live:
     return app_limit_kph or None
   if connected:
@@ -145,7 +151,9 @@ class NavCamera:
     # KOVA kova_nmirrorimpl_1215: nMirror2 reports the same TMAP items into the same tracker; AppChoice picks one app.
     self.nmirror = NmirrorApp()
     self.nmirror_live = False
-    self.choice = AppChoice()
+    self.receivers = [receiver() for receiver in EXTRA_RECEIVERS]  # KOVA kova_navfill_1215
+    self.extra_live = None  # the further receiver followed
+    self.choice = AppChoice(EXTERNAL_APPS + tuple(receiver.name for receiver in self.receivers))
     self.v2_speed_ns: int | None = None  # reception time of the last speed item observed
     self.v2_sdi_ns: int | None = None
     self.snapshot = Snapshot()
@@ -262,6 +270,39 @@ class NavCamera:
       with self.v2.lock:
         self.v2.blocked = blocked
 
+  def _poll_receivers(self, now_ns: int) -> None:
+    """KOVA kova_navfill_1215: the further receivers (EXTRA_RECEIVERS) by the AppChoice rule of nMirror2: the first caught is followed
+    alone (v2 gets 1013, 7705 and the 3843 search stop), a lost one is released at once. KOVA: 새 앱도 먼저 잡힌 하나 규칙 그대로."""
+    for receiver in self.receivers:
+      blocked = self.choice.blocked(receiver.name)
+      caught = receiver.poll(now_ns, self.odo_m, self.app.tracker, searching=self.choice.caught is None, blocked=blocked)
+      if caught and self.choice.caught is None:
+        self.choice.claim(receiver.name)
+        self._block_v2(True)
+      elif not caught and self.choice.caught == receiver.name:
+        self.choice.release(receiver.name)
+        self._block_v2(False)
+        receiver.lose()
+    self.extra_live = next((receiver for receiver in self.receivers if self.choice.caught == receiver.name), None)
+
+  def frame(self, now_ns: int) -> AppFrame | None:
+    """KOVA kova_navfill_1215: what the app followed gave (guidance.AppFrame), in the source order: v2, UDP 7706, nMirror2, a further
+    receiver; None without one. KOVA: 따르는 앱이 준 값 한 벌(v2 는 Snapshot 을 옮겨 담음)."""
+    if self.v2_live:
+      s, anchors = self.snapshot, self.point_anchors
+      signal, crossroad = ((m, anchors[name][1]) if m is not None and name in anchors else None
+                           for name, m in (("signal", s.signal_distance_m), ("crossroad", s.crossroad_distance_m)))
+      return AppFrame(app_version=s.app_version, guidance=True, guidance_active=s.guidance_active, off_route=s.off_route,
+                      current=s.current, current_received_ns=s.current_received_ns, next=s.next, route_valid=s.route_valid,
+                      remaining_distance_m=s.remaining_distance_m, remaining_time_s=s.remaining_time_s,
+                      road_limit_kph=s.road_limit_kph, lane_count=s.lane_count, current_lane=s.current_lane,
+                      lane_guide=s.lane_guide, signal=signal, crossroad=crossroad, app_speed_kph=s.app_speed_kph)
+    if self.app.connected(now_ns):
+      return self.app.frame(now_ns)
+    if self.nmirror_live:
+      return self.nmirror.frame(now_ns)
+    return self.extra_live.frame(now_ns) if self.extra_live is not None else None
+
   def set_mobile_camera(self, on: bool) -> None:
     """KOVA kova_mobilecam_1215 (janpoo 12/15 08:48:34 '2. A'): the app's mobile cameras as fixed ones (on) or not, from its next
     report (UDP 7706, v2 and nMirror2 3843). One followed when it is turned off is no longer reported: farther than LOST_HOLD_M it is cleared,
@@ -282,10 +323,6 @@ class NavCamera:
     if self.v2_live and snapshot.speed_received_ns is not None and snapshot.speed_received_ns != self.v2_speed_ns:
       self.v2_speed_ns, self.v2_sdi_ns = snapshot.speed_received_ns, now_ns
       self.app.tracker.observe(snapshot.speed_items, now_ns, self.odo_m)
-    if snapshot.current_received_ns is None:
-      self.guide_anchor = None
-    elif self.guide_anchor is None or self.guide_anchor[0] != snapshot.current_received_ns:
-      self.guide_anchor = snapshot.current_received_ns, self.odo_m
     for name, received in (("signal", snapshot.signal_received_ns), ("crossroad", snapshot.crossroad_received_ns)):
       if received is None:
         self.point_anchors.pop(name, None)
@@ -299,8 +336,18 @@ class NavCamera:
     self.nmirror_live = self.nmirror.caught(now_ns)
     if not self.nmirror_live and self.nmirror.peer is not None:
       self._lose_nmirror()
-    connected = legacy or self.v2_live or self.nmirror_live
-    sdi_times = [t for t in (self.app.last_sdi_ns, self.v2_sdi_ns, self.nmirror.last_packet_ns) if t is not None]
+    self._poll_receivers(now_ns)  # KOVA kova_navfill_1215
+    extra = self.extra_live
+    connected = legacy or self.v2_live or self.nmirror_live or extra is not None
+    sdi_times = [t for t in (self.app.last_sdi_ns, self.v2_sdi_ns, self.nmirror.last_packet_ns,
+                             extra.last_packet_ns if extra is not None else None) if t is not None]
+    # KOVA kova_navfill_1215: the current guide point of the app followed, counted down from its report as v2's was
+    frame = self.frame(now_ns)
+    current_ns = frame.current_received_ns if frame is not None else None
+    if current_ns is None:
+      self.guide_anchor = None
+    elif self.guide_anchor is None or self.guide_anchor[0] != current_ns:
+      self.guide_anchor = current_ns, self.odo_m
     if not connected or not sdi_times or now_ns - max(sdi_times) > SDI_TIMEOUT_NS:
       self.app.tracker.lose_all()
     if not legacy:
@@ -314,7 +361,7 @@ class NavCamera:
     # KOVA kova_navfix_1210 (janpoo 12/10 13:11 '신호가 들어올 때마다 타이머 갱신', 13:25 A 120초, 13:30 '앱은 따로'): 순정 앞길 사건 120초 안이면 참
     self.vehicle_valid = self.vehicle_valid or (self.profile_event_ns is not None and
                                                 0 <= now_ns - self.profile_event_ns <= STOCK_PROFILE_HOLD_NS)
-    self.road_limit_kph = road_limit_choice(*self._app_limit(snapshot), connected, warning)
+    self.road_limit_kph = road_limit_choice(*self._app_limit(frame), connected, warning)
     section_limit = warning.limit_kph if warning is not None else None  # KOVA kova_sectionavgimpl_1213: 0x4A3, any profile
     if not self.vehicle_cameras:
       warning = None
@@ -328,18 +375,20 @@ class NavCamera:
     self.section_average.update(now_ns, self.odo_m, self.zone_average(now_ns), section_limit, self.app_section(now_ns),
                                 self.set_speed_kph)
     if self.road_limit is not None:
-      road_limit = road_limit_choice(*self._app_limit(snapshot), connected, warning)
+      road_limit = road_limit_choice(*self._app_limit(frame), connected, warning)
       ego_mps = self.last_speed[1] if self.last_speed is not None else 0.0
       self.road_limit.update(road_limit, now_ns, self.odo_m, ego_mps)
       # Appended last: when a batch is full, cameras keep their place.
       events += self.road_limit.step(now_ns, self.odo_m)
     return events[:CAMERA_BATCH_LIMIT]
 
-  def _app_limit(self, snapshot) -> tuple[bool, int]:
-    """KOVA kova_nmirrorimpl_1215: (an app reporting a road limit, its limit) for road_limit_choice — v2 or nMirror2, the same."""
-    if self.nmirror_live:
-      return True, self.nmirror.road_limit_kph
-    return self.v2_live, snapshot.road_limit_kph
+  @staticmethod
+  def _app_limit(frame) -> tuple[bool, int]:
+    """KOVA kova_nmirrorimpl_1215 / kova_navfill_1215: (the followed app sends a road limit, its limit) for road_limit_choice, by the
+    value: v2 and nMirror2 always (0 unknown), UDP 7706 while its nRoadLimitSpeed is one (janpoo 12/15 17:47:23)."""
+    if frame is None or frame.road_limit_kph is None:
+      return False, 0
+    return True, frame.road_limit_kph
 
   def section_step(self, now_ns: int, events: list[dict], warning) -> list[dict]:
     """The stock section zone events of this step (kova_stocksectfix_1208). events: this step's app and stock camera events, an
@@ -377,11 +426,13 @@ class NavCamera:
     return (self.snapshot.peer, DISCOVERY_PORT) if self.v2_live and self.snapshot.peer else None
 
   def navigation(self, now_ns: int) -> dict:
-    """kovaNavigation from the last step: the turn-by-turn guidance and route of the app."""
+    """kovaNavigation from the last step: what the app followed gave (frame), written by value whatever the app."""
     snapshot = self.snapshot
     legacy = self.app.connected(now_ns)
-    received = [t for t in (snapshot.last_received_ns, self.app.last_packet_ns, self.nmirror.last_packet_ns) if t is not None]
-    nmirror = "kovaNmirror" if self.nmirror_live else "none"  # KOVA kova_nmirrorimpl_1215
+    received = [t for t in (snapshot.last_received_ns, self.app.last_packet_ns, self.nmirror.last_packet_ns,
+                            *(receiver.last_packet_ns for receiver in self.receivers)) if t is not None]
+    extra = self.extra_live.source if self.extra_live is not None else "none"  # KOVA kova_navfill_1215
+    nmirror = "kovaNmirror" if self.nmirror_live else extra  # KOVA kova_nmirrorimpl_1215
     state = {"source": "kovaNaviV2" if self.v2_live else ("kovaNaviLegacy" if legacy else nmirror),
              "lastReceivedMonoTime": max(received) if received else 0}
     if self.vehicle_valid:
@@ -394,42 +445,39 @@ class NavCamera:
     if section is not None:
       state["sectionAverage"] = section
     # KOVA kova_limitexactimpl_1214 (janpoo 12/14 00:49:36 '3. 더함'): the speed the app reports now, recorded only (schema default -1: none)
-    speed_kph = snapshot.app_speed_kph if self.v2_live else (self.app.speed_kph if legacy else None)
-    if speed_kph is not None:
-      state["appSpeedKph"] = speed_kph
-    if self.nmirror_live:
-      # KOVA kova_nmirrorimpl_1215: nMirror2 gives the road limit and the next traffic signal (counted down, recorded only), no guidance.
-      state["roadLimitKph"] = self.nmirror.road_limit_kph
-      signal = self.nmirror.signal
-      if signal is not None and 0 <= now_ns - signal[1] <= APP_TIMEOUT_NS:
-        state["trafficSignalDistanceM"] = max(0.0, signal[0] - (self.odo_m - signal[2]))
+    # KOVA kova_navfill_1215: one frame of the app followed; each value only when the app sent it (the schema default otherwise).
+    # The pointers keep v2's order (appVersion, current, next, the lane lists), so a v2 message keeps its bytes.
+    frame = self.frame(now_ns)
+    if frame is not None and frame.app_speed_kph is not None:
+      state["appSpeedKph"] = frame.app_speed_kph
+    if frame is None:
       return state
-    if not self.v2_live:
-      return state
-    travelled = self.odo_m - self.guide_anchor[1] if self.guide_anchor is not None else 0.0
-    current, following = snapshot.current, snapshot.next
-    state.update(
-      appVersion=snapshot.app_version, guidanceActive=snapshot.guidance_active, offRoute=snapshot.off_route,
-      roadLimitKph=snapshot.road_limit_kph, routeValid=snapshot.route_valid,
-      remainingDistanceM=snapshot.remaining_distance_m, remainingTimeS=snapshot.remaining_time_s,
-      current=_guide(current, max(0.0, current.distance_m - travelled)),
-      next=_guide(following, float(following.distance_m)),
-    )
-    if snapshot.lane_count:
+    if frame.app_version is not None:
+      state["appVersion"] = frame.app_version
+    if frame.guidance:
+      travelled = self.odo_m - self.guide_anchor[1] if self.guide_anchor is not None else 0.0
+      current, following = frame.current, frame.next
+      state.update(guidanceActive=frame.guidance_active, offRoute=frame.off_route, routeValid=frame.route_valid,
+                   remainingDistanceM=frame.remaining_distance_m, remainingTimeS=frame.remaining_time_s,
+                   current=_guide(current, max(0.0, current.distance_m - travelled)),
+                   next=_guide(following, float(following.distance_m)))
+      if state["source"] not in GUIDED_SOURCES:
+        state["guidanceReported"] = True
+    if frame.road_limit_kph is not None:
+      state["roadLimitKph"] = frame.road_limit_kph
+    if frame.lane_count:
       # lane_current within 2 s (kova_navi_v2.LANE_TIMEOUT_NS), 1 the leftmost lane
-      state.update(laneValid=True, laneCount=snapshot.lane_count, currentLane=snapshot.current_lane)
-      guide = snapshot.lane_guide
+      state.update(laneValid=True, laneCount=frame.lane_count, currentLane=frame.current_lane)
+      guide = frame.lane_guide
       if guide is not None:
         # the lane picture of the same value, laneCount values each, left to right (kova_navlanefix_1203); schema defaults
         # (empty lists, -1, false) when the app sent none or a picture that does not fit laneCount
         state.update(laneAvailable=list(guide.available), laneTurnInfo=list(guide.turn_info),
                      laneEtcInfo=list(guide.etc_info), laneDistanceM=guide.distance_m, laneVisible=guide.visible)
     # the next traffic signal and junction while the app shows them, counted down like the guide point; schema default -1
-    for name, key, distance in (("signal", "trafficSignalDistanceM", snapshot.signal_distance_m),
-                                ("crossroad", "crossroadDistanceM", snapshot.crossroad_distance_m)):
-      anchor = self.point_anchors.get(name)
-      if distance is not None and anchor is not None:
-        state[key] = max(0.0, distance - (self.odo_m - anchor[1]))
+    for key, point in (("trafficSignalDistanceM", frame.signal), ("crossroadDistanceM", frame.crossroad)):
+      if point is not None:
+        state[key] = max(0.0, point[0] - (self.odo_m - point[1]))
     return state
 
 

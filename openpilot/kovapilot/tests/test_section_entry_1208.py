@@ -198,7 +198,7 @@ def test_5_cameras_bumps_road_limits_and_the_stock_warning_as_before(case, monke
   assert rows == old_rows and seen == old_seen
   assert seen and not any(in_section for _, _, in_section in seen)
   kinds = {kind for kind, _, _ in seen}
-  assert kinds == {"app_camera_and_bump": {CAMERA_KIND, BUMP_KIND}, "stock_camera_warning_and_road_limit": {CAMERA_KIND, ROAD_LIMIT_KIND},
+  assert kinds == {"app_camera_and_bump": {CAMERA_KIND, BUMP_KIND, ROAD_LIMIT_KIND}, "stock_camera_warning_and_road_limit": {CAMERA_KIND, ROAD_LIMIT_KIND},
                    "camera_at_distance_0": {CAMERA_KIND}}[case]
   assert any(cap is not None for _, _, caps, *_ in rows for cap in caps)
 

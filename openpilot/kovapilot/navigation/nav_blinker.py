@@ -66,6 +66,7 @@ from opendbc.car.hyundai.values import HyundaiKovaFlags  # KOVA kova_adrvonly2_1
 from opendbc.car.kova_flags import kova_flags  # KOVA kova_adrvonly2_1210: 우리 표시는 kovaFlags 칸에
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
+from openpilot.kovapilot.navigation.guidance import guidance_reported
 
 AUTO_BLINKER_KEY = "steering.auto_blinker"
 # KOVA kova_adrvonly2_1210 (janpoo 12/10 10:11·10:17 '가') 3: the driver's turn signal openpilot keeps ('hold' and its 'lane') is
@@ -183,7 +184,8 @@ class Guidance:
 def navigation_live(navigation, received_ns: int, now_ns: int) -> bool:
   # received_ns is the message's logMonoTime: never later than now in modeld (a replay may order it a few ms after)
   try:
-    return (str(navigation.source) == "kovaNaviV2" and not navigation.offRoute and received_ns > 0 and
+    # KOVA kova_navfill_1215: an app reporting guidance (navigation/guidance.py), not only the v2 one
+    return (guidance_reported(navigation) and not navigation.offRoute and received_ns > 0 and
             now_ns - received_ns <= NAVIGATION_TIMEOUT_NS)
   except (AttributeError, TypeError):
     return False
@@ -193,7 +195,7 @@ def guidance_from_navigation(navigation) -> Guidance | None:
   """Turn or ramp guidance from kovaNavigation (the current guide distance there follows wheel distance between
   reports); None for anything else."""
   try:
-    if str(navigation.source) != "kovaNaviV2" or navigation.offRoute or not navigation.current.valid:
+    if not guidance_reported(navigation) or navigation.offRoute or not navigation.current.valid:  # KOVA kova_navfill_1215
       return None
     turn_type = int(navigation.current.turnType)
     side = TURN_TYPES.get(turn_type)

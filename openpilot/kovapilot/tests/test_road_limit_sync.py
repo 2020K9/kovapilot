@@ -477,8 +477,8 @@ def test_navcamd_sends_the_limit_the_road_limit_profile_follows():
   legacy = NavCamera((0, HDA_INFO_4A3_ADDR), session="s", road_limit=True)
   legacy.handle_can(can_event(hda_info(80, 1), SEC))
   assert legacy.receive(b'{"nRoadLimitSpeed": 80}', PHONE, SEC, WIFI) == "accepted"
-  assert road_events(legacy.step(SEC)) == []
-  assert "selectedRoadLimitKph" not in legacy.navigation(SEC)
+  assert road_events(legacy.step(SEC)) == [("present", 80)]
+  assert legacy.navigation(SEC)["selectedRoadLimitKph"] == 80
 
 
 def test_navcamd_sends_only_valid_limits_in_kph():

@@ -262,7 +262,7 @@ def test_app_road_limit_wins_and_legacy_app_suppresses_the_stock_one():
   legacy = NavCamera((0, HDA_INFO_4A3_ADDR), session="s", road_limit=True)
   legacy.handle_can(can_event(hda_info(80, 1), SEC))
   assert legacy.receive(json.dumps({"nRoadLimitSpeed": 80}).encode(), PHONE, SEC, WIFI) == "accepted"
-  assert road_events(legacy.step(SEC)) == []
+  assert road_events(legacy.step(SEC)) == [("present", 80)]
 
 
 # --- closed loop: road limit and speed bump -----------------------------------------------------

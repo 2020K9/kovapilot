@@ -5,6 +5,8 @@ Display only: every reader falls back to nothing or "unknown" instead of raising
 import math
 import time
 
+from openpilot.kovapilot.navigation.guidance import guidance_reported
+
 # carrot_serv._update_tbt turn_type_mapping, as KovaLink TbtManeuver names. Rotaries and
 # toll gates have no KovaLink sign; the app shows their guidance text.
 _MANEUVERS = {
@@ -21,7 +23,15 @@ NAVIGATION_FRESH_NS = 1_000_000_000  # navcamd publishes kovaNavigation at 5 Hz
 # kovaNaviV2 / kovaNaviLegacy since kova_rename_1202 (janpoo 2026-12-02 2B), the words sent stay byte for byte.
 # KOVA kova_nmirrorimpl_1215: nMirror2 as the app word KovaLink has for an app without guidance (an unknown word reads as none
 # there, _enumByName); a word of its own needs the KovaLink app first. KOVA: nMirror 는 KovaLink 이 아는 '안내 없는 앱' 말로.
-KOVALINK_SOURCES = {"kovaNaviV2": "carrotV2", "kovaNaviLegacy": "carrotLegacy", "kovaNmirror": "carrotLegacy"}
+# KOVA kova_navfill_1215: the word by value, whatever the app: carrotV2 while it reports guidance (KovaLink shows the turn card and
+# the lanes for that word only, nav_cards.dart showsTbt), carrotLegacy for another app, none without one: v2, UDP 7706 without
+# guidance, nMirror2 and none keep their words. KOVA: 안내를 보내면 carrotV2, 다른 앱은 carrotLegacy, 앱 없으면 none.
+def kovalink_source(navigation) -> str:
+  if guidance_reported(navigation):
+    return "carrotV2"
+  return "none" if str(navigation.source) == "none" else "carrotLegacy"
+
+
 SETTING_KEY = "steering.lane_change_mode"
 # setting: the old on / off field for apps before the three modes (on = automatic); mode: the setting itself
 LEGACY_SETTING = {2: "on", 1: "off", 0: "off"}
@@ -71,17 +81,19 @@ def lane_guidance(navigation) -> list[dict] | None:
 def navigation_fields(navigation, now_ns: int) -> dict:
   """navigation (connection), tbt (KovaLink TbtInstruction), speedLimitKph and laneGuidance from kovaNavigation."""
   try:
-    source = str(navigation.source)
+    guided = guidance_reported(navigation)  # KOVA kova_navfill_1215: by value, not by the app's name
     received = int(navigation.lastReceivedMonoTime)
-    status = {"source": KOVALINK_SOURCES.get(source, "none"),
+    status = {"source": kovalink_source(navigation),
               "appVersion": str(navigation.appVersion) or None,
               "lastReceivedAgeMs": (now_ns - received) // 1_000_000 if 0 < received <= now_ns else None}
     fields = {"navigation": status}
-    if source != "kovaNaviV2":
-      return fields
-    status.update(guidanceActive=bool(navigation.guidanceActive), offRoute=bool(navigation.offRoute))
+    if guided:
+      status.update(guidanceActive=bool(navigation.guidanceActive), offRoute=bool(navigation.offRoute))
+    # KOVA kova_navfill_1215: the road limit any app sent (nMirror2 too; KovaLink shows it for every word, drive_hud.dart 'LIMIT')
     if 10 <= navigation.roadLimitKph <= 200:
       fields["speedLimitKph"] = float(navigation.roadLimitKph)
+    if not guided:
+      return fields
     current, following = navigation.current, navigation.next
     distance = _distance(current.distanceM)
     if current.valid and distance is not None:

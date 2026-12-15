@@ -21,6 +21,7 @@ from openpilot.common.constants import CV
 from openpilot.kovapilot.hud.navigation import NAVIGATION_AHEAD_NS
 from openpilot.kovapilot.longitudinal.limit_display import BUMP, CAMERA, CURVE, NAV_TURN, ROAD_LIMIT, SECTION
 from openpilot.kovapilot.longitudinal.nav_turn import GUIDANCE_TIMEOUT_NS, turn_speed
+from openpilot.kovapilot.navigation.guidance import guidance_reported
 from openpilot.kovapilot.navigation.nav_blinker import RAMP_CODES
 
 # hudControl.naviEventType (opendbc car.capnp)
@@ -69,13 +70,13 @@ def curve_direction(model) -> int:
 
 
 def guide_point(navigation, navigation_mono_ns: int, now_ns: int) -> tuple[int, float] | None:
-  """(TMAP turn code, distance m) of the current guide point of a fresh, guiding WebSocket v2 app, else None."""
+  """(TMAP turn code, distance m) of the current guide point of a fresh, guiding app (navigation/guidance.py), else None."""
   try:
     # a kovaNavigation logged just after the carState of this controls step is fresh too (hud/navigation.py)
     if (navigation is None or navigation_mono_ns <= 0 or
         not -NAVIGATION_AHEAD_NS <= now_ns - navigation_mono_ns <= GUIDANCE_TIMEOUT_NS):
       return None
-    if str(navigation.source) != "kovaNaviV2" or not navigation.guidanceActive or navigation.offRoute:
+    if not guidance_reported(navigation) or not navigation.guidanceActive or navigation.offRoute:  # KOVA kova_navfill_1215
       return None
     current = navigation.current
     distance = float(current.distanceM)

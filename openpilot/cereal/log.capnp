@@ -2719,6 +2719,12 @@ struct KovaNavigation {
   # (no control, no screen); -1 none. The Float32 takes the free half word of the data section, so a message without it keeps
   # its logged bytes. KOVA: 앱(TMAP)이 보낸 지금 속도 — 기록만(제어·화면 0), -1 없음.
   appSpeedKph @24 :Float32 = -1.0;
+  # KOVA kova_navfill_1215 (janpoo 12/15 16:49:01 '준비는 모두 해두고 값이 없으면 안쓰면 되잖아?', 16:54:43 'A'): the followed app reports
+  # turn-by-turn guidance now (navcamd: its guide values are fresh), set for an app other than kovaNaviV2, whose messages always carried
+  # it and stay byte for byte without this field (kovapilot/navigation/guidance.py guidance_reported). False: no guidance values. The
+  # Bool takes a free bit of the data section, so a message without it keeps its logged bytes.
+  # KOVA: v2 말고 다른 앱이 턴 안내 값을 보내는 중(v2 는 이 칸 없이 그대로) — 데이터 칸 빈 비트라 이 칸 없는 글은 바이트 그대로.
+  guidanceReported @25 :Bool;
 
   # KOVA kova_sectionavgimpl_1213: km/h on the actual speed basis unless named raw; -1 unknown. KOVA: 실제 속도 기준, -1 모름.
   struct SectionAverage {
@@ -2776,7 +2782,7 @@ struct KovaNavigation {
   enum Source {
     none @0;
     kovaNaviV2 @1;  # carrot modified TMAP, WebSocket v2 on TCP 7714
-    kovaNaviLegacy @2;  # UDP 7706 JSON: cameras only, no guidance here
+    kovaNaviLegacy @2;  # UDP 7706 JSON: cameras, and its road limit and guide fields when sent (KOVA kova_navfill_1215)
     kovaNmirror @3;  # KOVA kova_nmirrorimpl_1215: nMirror2, UDP 3843 JSON: road limit, cameras, sections, bumps; no guidance
   }
 }

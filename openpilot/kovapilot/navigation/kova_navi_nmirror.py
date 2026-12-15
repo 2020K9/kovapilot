@@ -29,6 +29,8 @@ from openpilot.kovapilot.navigation.kova_navi_udp import (APP_TIMEOUT_NS, BUMP_T
                                                          MIN_LIMIT_KPH, MOBILE_CAMERA_TYPE, REAR_CAMERA_TYPES, SDI_DEFAULTS, SECTION_REPORT_MAX_M,
                                                          SECTION_TYPE, AppSection, EventTracker, app_section, lan_peer,
                                                          select_items)
+from openpilot.kovapilot.navigation.guidance import AppFrame
+from openpilot.kovapilot.navigation.kova_navi_v2 import table_guide
 
 NMIRROR_PORT = 3843  # app -> comma: JSON; the comma sends from it too
 APP_PORT = 2899  # comma -> app: SDP and echo
@@ -52,6 +54,19 @@ NOT_MOTORWAY = 8  # roadcate carrot keeps without a motorway report (kova_navi_v
 SECTION_BLOCK = 2  # carrot_serv: inside a section zone
 ATF_COM = 0x2  # /proc/net/arp completed entry
 RTF_GATEWAY = 0x2
+# KOVA kova_navfill_1215 (janpoo 12/15 16:49:01): nMirror2 keys for the v2 guide items (kova_navi_v2.table_guide): none known (geniuth
+# carrot_serv update_nmirror 'TBT 는 오지 않는다'); a guide key the app sends (see the field log) is one (path, v2 item, v2 key) row.
+# KOVA: nMirror 턴 칸 짝짓기 표 — 아는 것 0, 이름을 알면 줄 하나.
+NMIRROR_FIELDS: tuple = ()
+# The keys read here (the document, road_limit, traffic_signal); any other one is logged once by name (_note_fields), at most
+# MAX_FIELD_NAMES names of MAX_FIELD_NAME_CHARS characters, never its value. KOVA: 안 읽는 칸 이름만 처음 한 번(값 0·64개·40자).
+READ_FIELDS = frozenset((
+  "road_limit", "traffic_signal", "echo", "road_limit.road_limit_speed", "road_limit.is_highway", "road_limit.cam_type",
+  "road_limit.cam_limit_speed", "road_limit.cam_limit_speed_left_dist", "road_limit.section_limit_speed",
+  "road_limit.section_left_dist", "road_limit.cam_rear_hold_dist", "road_limit.cam_distance_id", "road_limit.cam_distance_age",
+  "traffic_signal.distance"))
+MAX_FIELD_NAMES = 64
+MAX_FIELD_NAME_CHARS = 40
 
 
 def _number(value) -> float | None:
@@ -98,6 +113,8 @@ class NmirrorApp:
   sample: tuple | None = None  # the v2 rear camera sample: (key, start odo m, last odo m)
   outbox: list[bytes] = field(default_factory=list)  # echo answers to peer
   dropped: int = 0  # datagrams from another address while one is caught
+  guide: AppFrame | None = None  # KOVA kova_navfill_1215: NMIRROR_FIELDS guide values of the last road_limit (none known yet)
+  logged: set = field(default_factory=set)  # KOVA kova_navfill_1215: field names logged (_note_fields), kept for the run
   # KOVA kova_mobilecam_1215 (janpoo 12/15 17:43:33 'B'): the mobile camera slowdown on (navcamd), from the next report; lose() keeps it.
   # KOVA: 이동식 카메라 감속 칸(navcamd 가 넘김) — 다음 보고부터, 폰이 끊겨도(lose) 그대로(설정이라).
   mobile_camera: bool = False
@@ -106,7 +123,7 @@ class NmirrorApp:
     return self.peer is not None and self.last_packet_ns is not None and 0 <= now_ns - self.last_packet_ns <= APP_TIMEOUT_NS
 
   def lose(self) -> None:
-    self.peer = self.last_packet_ns = self.section = self.signal = self.sample = None
+    self.peer = self.last_packet_ns = self.section = self.signal = self.sample = self.guide = None
     self.road_limit_kph, self.road_category = 0, NOT_MOTORWAY
     self.outbox.clear()
 
@@ -129,11 +146,34 @@ class NmirrorApp:
       signal = document.get("traffic_signal")
       metres = _within(signal.get("distance"), 0, MAX_DISTANCE_M) if isinstance(signal, dict) else 0
       self.signal = (metres, now_ns, odo_m) if metres else None
+      self.guide = table_guide(document, NMIRROR_FIELDS)  # KOVA kova_navfill_1215
+    if self.peer == address[0]:
+      self._note_fields(document)  # KOVA kova_navfill_1215: the caught phone's only
     if self.peer == address[0] and "echo" in document:
       answer = json.dumps(document["echo"]).encode()
       if len(answer) <= MAX_PACKET_BYTES:
         self.outbox.append(answer)
     return result
+
+  def frame(self, now_ns: int) -> AppFrame:
+    """KOVA kova_navfill_1215: nMirror2's values for kovaNavigation (guidance.AppFrame): the road limit, the traffic signal within
+    APP_TIMEOUT_NS counted from the odo of its report (as from kova_nmirrorimpl_1215) and NMIRROR_FIELDS guide values while caught."""
+    signal = self.signal if self.signal is not None and 0 <= now_ns - self.signal[1] <= APP_TIMEOUT_NS else None
+    guide = self.guide if self.guide is not None and self.caught(now_ns) else AppFrame()
+    return replace(guide, current_received_ns=self.last_packet_ns if guide.guidance else None, road_limit_kph=self.road_limit_kph,
+                   signal=(signal[0], signal[2]) if signal is not None else None)
+
+  def _note_fields(self, document: dict) -> None:
+    """KOVA kova_navfill_1215: each key of the document, its road_limit and its traffic_signal that is not read (READ_FIELDS or an
+    NMIRROR_FIELDS path) is logged once by name, never its value; nothing else changes."""
+    read = READ_FIELDS | {path for path, _, _ in NMIRROR_FIELDS} | {path.split(".")[0] for path, _, _ in NMIRROR_FIELDS}
+    for prefix, values in (("", document), ("road_limit.", document.get("road_limit")),
+                           ("traffic_signal.", document.get("traffic_signal"))):
+      for key in values if isinstance(values, dict) else ():
+        name = (prefix + str(key))[:MAX_FIELD_NAME_CHARS]
+        if name not in read and name not in self.logged and len(self.logged) < MAX_FIELD_NAMES:
+          self.logged.add(name)
+          cloudlog.info("navcamd: nMirror2 field %s not read", name)
 
   def _items(self, road: dict, odo_m: float, v_ego: float) -> list:
     """road_limit as carrot SDI fields (geniuth carrot_serv.update_nmirror) through select_items, the TMAP rules."""

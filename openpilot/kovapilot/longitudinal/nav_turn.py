@@ -1,7 +1,8 @@
 """Navigation turn slowdown (cruise.nav_turn_slowdown): turn speeds from turn-by-turn guidance.
 
-The only turn input is the carrot modified TMAP app over WebSocket v2, which navcamd publishes as
-kovaNavigation: the TMAP turn code and distance of the current and next guide points. The stock
+The turn input is the app navcamd follows while it reports guidance (navigation/guidance.py): the carrot
+modified TMAP over WebSocket v2, or its UDP 7706 guide fields (kova_navfill_1215, janpoo 2026-12-15 16:54:43
+A), which navcamd publishes as kovaNavigation: the TMAP turn code and distance of the current and next guide points. The stock
 navigation CAN frames navcamd reads carry no turn-by-turn guidance (vehicle_navi), and the app sends
 no turn angle or curvature, so the turn speed comes from the turn type (TURN_RADIUS_M) as
 sqrt(lateral acceleration x radius), with the vision curve lateral acceleration, deceleration, jerk
@@ -13,6 +14,7 @@ from math import isfinite, sqrt
 
 from openpilot.kovapilot.longitudinal.curve_slowdown import (LATERAL_ACCEL_MPS2, CurveApproach, CurveEstimate, CurveLimits,
                                                            _approach_speed, _braking_distance)
+from openpilot.kovapilot.navigation.guidance import guidance_reported
 
 
 NAVIGATION_SERVICE = "kovaNavigation"
@@ -36,10 +38,10 @@ def turn_speed(turn_type: int, min_speed_mps: float = 0.0) -> float | None:
 def turn_points(navigation, min_speed_mps: float = 0.0) -> list[tuple[float, float]] | None:
   """(distance m, turn speed m/s) of the current and next guide turns.
 
-  None: no usable guidance (no WebSocket v2 app). [] : the app reports no turn ahead (not guiding,
-  off route, or guide points that are not turns)."""
+  None: no usable guidance (no app reporting guidance, guidance.guidance_reported). [] : the app reports no
+  turn ahead (not guiding, off route, or guide points that are not turns)."""
   try:
-    if str(navigation.source) != "kovaNaviV2":
+    if not guidance_reported(navigation):  # KOVA kova_navfill_1215: by value, not by the app's name
       return None
     if not navigation.guidanceActive or navigation.offRoute or not navigation.current.valid:
       return []

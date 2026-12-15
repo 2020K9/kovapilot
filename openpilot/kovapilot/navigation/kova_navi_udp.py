@@ -3,13 +3,16 @@
 The app speaks carrot's legacy CarrotMan protocol: the comma advertises itself
 with a JSON datagram on UDP 7705 and the app sends JSON datagrams to UDP 7706
 (carrot selfdrive/carrot/carrot_man.py and carrot_serv.py). This module only
-parses and tracks the speed-camera, section and speed-bump items; it never
+parses and tracks the speed-camera, section and speed-bump items and, from
+kova_navfill_1215, reads the road limit and guide fields (LEGACY_FIELDS); it never
 applies the app's other commands (time, route, cruise commands).
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import ipaddress
 import json
 from math import isfinite
+
+from openpilot.kovapilot.navigation.guidance import AppFrame
 
 
 DISCOVERY_PORT = 7705
@@ -58,6 +61,22 @@ SDI_FIELDS = ("nSdiType", "nSdiSpeedLimit", "nSdiDist", "nSdiBlockType", "nSdiBl
               "nSdiPlusType", "nSdiPlusDist", "roadcate")
 SDI_DEFAULTS = {"nSdiType": -1, "nSdiSpeedLimit": 0, "nSdiDist": -1, "nSdiBlockType": -1, "nSdiBlockDist": 0,
                 "nSdiPlusType": -1, "nSdiPlusDist": 0, "roadcate": 0}
+# KOVA kova_navfill_1215 (janpoo 12/15 16:54:43 'A', 17:47:23 '하나의 interface에 맞춰넣고'): the road limit and guide fields of a
+# packet with nRoadLimitSpeed (carrot_serv.update reads them there) as the v2 items carrot keeps in the same variables (carrot_serv:
+# speed.road_limit_kph -> nRoadLimitSpeed, guidance_current.turn_type -> nTBTTurnType, route remaining_distance_m -> nGoPosDist, ...;
+# _update_tbt counts nTBTDistNext from the current guide point, as v2's guidance_next). Rows (7706 key, v2 item, v2 key) for
+# kova_navi_v2.table_guide; a field the app adds is one row. The v2 rules decide (road_limit_kph: 10-200 in steps of 10), not
+# carrot's own 7706 limit fixes (over 200, 120 -> 115, 0 -> 30).
+# KOVA: 7706 제한·턴 칸 짝짓기 표 — carrot 이 v2 칸과 같은 변수에 두는 것만, 검사는 v2 규칙, 새 칸은 줄 하나.
+LEGACY_FIELDS = (
+  ("nRoadLimitSpeed", "speed", "road_limit_kph"),
+  ("nTBTTurnType", "guidance_current", "turn_type"), ("nTBTDist", "guidance_current", "distance_m"),
+  ("szTBTMainText", "guidance_current", "main_text"), ("szNearDirName", "guidance_current", "near_direction"),
+  ("szFarDirName", "guidance_current", "far_direction"),
+  ("nTBTTurnTypeNext", "guidance_next", "turn_type"), ("nTBTDistNext", "guidance_next", "distance_m"),
+  ("nGoPosDist", "route", "remain_distance_m"), ("nGoPosTime", "route", "remain_time_sec"),
+)
+GUIDE_TIMEOUT_NS = 4_000_000_000  # kova_navi_v2.ITEM_TIMEOUT_NS: older road limit and guide values are none, as v2's
 
 
 def lan_peer(address: str, network: ipaddress.IPv4Network | None) -> bool:
@@ -128,6 +147,7 @@ class Packet:
   items: tuple[SdiItem, ...] = ()
   section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: app_section of the SDI fields
   speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: nPosSpeed (app_speed)
+  nav: AppFrame | None = None  # KOVA kova_navfill_1215: LEGACY_FIELDS values (road limit, guide; kova_navi_v2.table_guide), None without
 
 
 def parse_packet(data: bytes, mobile_camera: bool = False) -> Packet | None:
@@ -151,7 +171,9 @@ def parse_packet(data: bytes, mobile_camera: bool = False) -> Packet | None:
     return None
   if mobile_camera:
     values = mobile_as_camera(values)  # KOVA kova_mobilecam_1215
-  return Packet(True, tuple(select_items(values)), app_section(values), app_speed(document.get("nPosSpeed")))
+  from openpilot.kovapilot.navigation.kova_navi_v2 import table_guide  # KOVA kova_navfill_1215: kova_navi_v2 imports this module
+  return Packet(True, tuple(select_items(values)), app_section(values), app_speed(document.get("nPosSpeed")),
+                table_guide(document, LEGACY_FIELDS))
 
 
 def mobile_as_camera(values: dict[str, int]) -> dict[str, int]:
@@ -344,6 +366,8 @@ class KovaNaviApp:
   remote: tuple[str, int] | None = None
   section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: the section of the last SDI packet (app_section)
   speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: the last packet's nPosSpeed (app_speed), recorded only
+  nav: AppFrame | None = None  # KOVA kova_navfill_1215: the road limit and guide values of the last packet with nRoadLimitSpeed
+  nav_ns: int | None = None
   mobile_camera: bool = False  # KOVA kova_mobilecam_1215: the mobile camera slowdown on (navcamd), from the next packet
 
   def receive(self, data: bytes, address: tuple[str, int], now_ns: int, odo_m: float,
@@ -355,6 +379,8 @@ class KovaNaviApp:
     if packet is None:
       return "rejected_packet"
     self.last_packet_ns, self.remote, self.speed_kph = now_ns, address, packet.speed_kph
+    if packet.sdi:  # KOVA kova_navfill_1215: kept while v2 reports too, so a lost v2 goes on with these at once
+      self.nav, self.nav_ns = packet.nav, now_ns
     if packet.sdi and observe:
       self.last_sdi_ns = now_ns
       self.section = packet.section  # KOVA kova_sectionavgimpl_1213
@@ -363,6 +389,13 @@ class KovaNaviApp:
 
   def connected(self, now_ns: int) -> bool:
     return self.last_packet_ns is not None and 0 <= now_ns - self.last_packet_ns <= APP_TIMEOUT_NS
+
+  def frame(self, now_ns: int) -> AppFrame:
+    """KOVA kova_navfill_1215: this app's values for kovaNavigation (guidance.AppFrame): nPosSpeed, and the road limit and guide
+    values of the last packet with nRoadLimitSpeed within GUIDE_TIMEOUT_NS. KOVA: 7706 이 준 값 — 제한·턴 값은 4초 안 것만."""
+    if self.nav is None or self.nav_ns is None or not 0 <= now_ns - self.nav_ns <= GUIDE_TIMEOUT_NS:
+      return AppFrame(app_speed_kph=self.speed_kph)
+    return replace(self.nav, current_received_ns=self.nav_ns if self.nav.guidance else None, app_speed_kph=self.speed_kph)
 
   def step(self, now_ns: int, odo_m: float) -> list[dict]:
     if not self.connected(now_ns) or self.last_sdi_ns is None or now_ns - self.last_sdi_ns > SDI_TIMEOUT_NS:

@@ -17,6 +17,7 @@ import threading
 
 from openpilot.kovapilot.navigation.kova_navi_udp import (SDI_DEFAULTS, AppSection, SdiItem, _integer, app_section, app_speed,
                                                          mobile_as_camera, select_items)
+from openpilot.kovapilot.navigation.guidance import AppFrame
 
 
 PORT = 7714
@@ -149,6 +150,31 @@ def parse_guide(value) -> Guide:
     return Guide()
   return Guide(turn_type, distance, _count(value.get("time_sec"), MAX_TIME_S) or 0, _text(value.get("main_text")),
                _text(value.get("road_name")), _text(value.get("near_direction")), _text(value.get("far_direction")))
+
+
+def table_guide(document, table) -> AppFrame | None:
+  """KOVA kova_navfill_1215: the values of one app document by its receiver's field table, rows (key path in the document, v2 item,
+  v2 key): each value goes where the v2 app sends it and is checked by the same rules (road_limit_kph, parse_guide, the route counts,
+  navigation_status true / false). The guide values only with a valid current guide point (without a navigation_status row the app
+  guides while that point is valid); the road limit whenever it is one (janpoo 12/15 17:47:23). None: neither.
+  KOVA: 받는 쪽 짝짓기 표로 v2 칸 자리에 넣고 v2 규칙 그대로 — 턴 값은 지금 안내점이 맞을 때만, 제한은 맞으면 늘."""
+  items: dict[str, dict] = {}
+  for path, item, key in table:
+    value = document
+    for part in path.split("."):
+      value = value.get(part) if isinstance(value, dict) else None
+    if value is not None:
+      items.setdefault(item, {})[key] = value
+  limit = road_limit_kph(items.get("speed")) or None
+  current = parse_guide(items.get("guidance_current"))
+  if not current.valid:
+    return AppFrame(road_limit_kph=limit) if limit is not None else None
+  status, route = items.get("navigation_status", {}), items.get("route", {})
+  remaining = _count(route.get("remain_distance_m"), MAX_DISTANCE_M)
+  return AppFrame(guidance=True, guidance_active=status.get("guidance_active", True) is True, off_route=status.get("off_route") is True,
+                  current=current, next=parse_guide(items.get("guidance_next")), route_valid=remaining is not None,
+                  remaining_distance_m=remaining or 0, remaining_time_s=_count(route.get("remain_time_sec"), MAX_TIME_S) or 0,
+                  road_limit_kph=limit)
 
 
 # ns an item may be stamped after the reader took its clock: the server thread receives while navcamd steps (2026-11-30
