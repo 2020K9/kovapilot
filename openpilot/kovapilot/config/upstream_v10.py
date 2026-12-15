@@ -29,3 +29,7 @@ LEAD_MODEL_BLEND = False
 # asked 5: comma braking down to -1.2 m/s^2 while the driver is unresponsive (#39574, forceDecel). Off: the cruise floor A_CRUISE_MIN
 # (-0.5 m/s^2), as master-jh. KOVA: 반응 없는 운전자 제동(끔 = 지금처럼 -0.5).
 UNRESPONSIVE_BRAKE = False
+
+# asked 6: comma cruise accel from the predicted speed without the 1 s smoothing (#39589). Off: master-jh (the current speed, smoothed
+# over 1 s). KOVA: 크루즈 가속을 예측 속도로·부드럽힘 없이(끔 = 지금처럼).
+PREDICTED_CRUISE_ACCEL = False

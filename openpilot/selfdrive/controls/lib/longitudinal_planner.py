@@ -31,6 +31,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_j
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (A_CHANGE_COST, A_EGO_COST, DANGER_ZONE_COST, J_EGO_COST,
                                                                            LIMIT_COST, V_EGO_COST, X_EGO_COST, X_EGO_OBSTACLE_COST)
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
+from openpilot.selfdrive.controls.lib.drive_helpers import smooth_value  # KOVA kova_up10_1215: PREDICTED_CRUISE_ACCEL off
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
@@ -40,6 +41,7 @@ J_CRUISE_BP = [0., 10.0, 25., 40.]
 A_CRUISE_MIN = -0.5
 A_FORCE_DECEL_MIN = -1.2  # unresponsive driver, soft disable
 AGGRESSIVE_ACCEL_BOOST = 0.1  # m/s^2  # KOVA kova_up10_1215: master-jh aggressive boost while upstream_v10.ACCEL_BOOST is off
+CRUISE_ACCEL_RESPONSE_TIME = 1.0  # KOVA kova_up10_1215: master-jh smoothing while upstream_v10.PREDICTED_CRUISE_ACCEL is off
 # Hard floor for a speed cap that was planned with a stronger deceleration (stock navigation cameras).
 A_SPEED_CAP_MIN = -1.2
 # Such a cap ends a stronger deceleration; when the follower dips under it, climb back as
@@ -81,7 +83,12 @@ def get_approach_decel(lead, v_ego, t_follow, active=False):
 
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN, a_max=ACCEL_MAX):
   # KOVA kova_up10_1215: comma 1.0 body (#39589, no smoothing) with our a_max (personality limits, speed caps, lane change raise)
-  target_accel = np.clip(v_cruise - v_ego, a_min, a_max)
+  # only with PREDICTED_CRUISE_ACCEL on (asked 6); off the master-jh body (smoothed over CRUISE_ACCEL_RESPONSE_TIME). KOVA: 끔 = 지금 몸.
+  if upstream_v10.PREDICTED_CRUISE_ACCEL:
+    target_accel = np.clip(v_cruise - v_ego, a_min, a_max)
+  else:
+    target_accel = smooth_value(v_cruise - v_ego, a_cruise_prev, tau=CRUISE_ACCEL_RESPONSE_TIME, dt=dt)
+    target_accel = np.clip(target_accel, a_min, a_max)
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 
@@ -271,9 +278,10 @@ class LongitudinalPlanner:
       a_cruise_min, a_cruise_max = turn_cruise_accel_limits(received_personality(sm), v_ego)
     else:
       a_cruise_min, a_cruise_max = cruise_accel_limits(received_personality(sm), v_ego)
-    # KOVA kova_up10_1215: comma 1.0 (#39589) the cruise accel from the predicted speed (v_desired_filter). KOVA: 순정 1.0 꼴.
-    self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, a_cruise_prev, self.output_a_target, self.dt, a_cruise_min,
-                                     a_cruise_max)
+    # KOVA kova_up10_1215: comma 1.0 (#39589) the cruise accel from the predicted speed (v_desired_filter) with PREDICTED_CRUISE_ACCEL on
+    # (asked 6); off from the current speed as master-jh. KOVA: 끔이면 지금 속도 기준(지금처럼).
+    v_cruise_from = self.v_desired_filter.x if upstream_v10.PREDICTED_CRUISE_ACCEL else v_ego
+    self.a_cruise = get_cruise_accel(v_cruise, v_cruise_from, a_cruise_prev, self.output_a_target, self.dt, a_cruise_min, a_cruise_max)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     # KOVA kova_up10_1215 (janpoo 12/16 07:29 1.0 위에 우리 기능): the model value before comma's AccelBoost, for the free road raise hold
