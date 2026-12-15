@@ -149,6 +149,12 @@ class CurveLimiter:
     self.relief: deque[tuple[int, float]] = deque()
     self.recovery: SpeedRamp | None = None
     self.recovery_started_ns = 0
+    # KOVA kova_limitshow_1215: the curve (turn) speed the cap comes down to, of the approach that set it last; None without a cap
+    # or once it climbs back (a recovery ramp). The comma screen number only. KOVA: 상한이 내려가는 굽이·회전 속도(화면 숫자만).
+    self.target_mps: float | None = None
+    # KOVA kova_limitshow2_1215 3B (janpoo 12/15 22:04:21 '3. B'): the cap climbs back after the bend or turn, from _recover until a new
+    # approach lowers it or it ends - the comma screen number ends then (limit_display). KOVA: 굽이·회전 뒤 다시 오르는 중(화면 숫자만).
+    self.climbing = False
 
   def update(self, now_ns: int, estimate: CurveEstimate, cruise_mps: float) -> float | None:
     if self.last_frame_ns is not None:
@@ -159,7 +165,8 @@ class CurveLimiter:
         self.recovery = None
     self.last_frame_ns = now_ns
     if self.cap_mps is not None and self.cap_mps >= cruise_mps:
-      self.cap_mps = self.recovery = None
+      self.cap_mps = self.recovery = self.target_mps = None
+      self.climbing = False  # KOVA kova_limitshow2_1215
       self.relief.clear()
 
     target = estimate.approach.approach_speed_mps if estimate.approach is not None else cruise_mps
@@ -169,6 +176,8 @@ class CurveLimiter:
       self.cap_mps = target
       self.relief.clear()
       self.recovery = None
+      self.target_mps = estimate.approach.turn_speed_mps  # KOVA kova_limitshow_1215 (under the cruise: an approach)
+      self.climbing = False  # KOVA kova_limitshow2_1215: a new bend or turn, shown by the rules as any
     elif self.cap_mps is not None:
       if estimate.complete:
         if self.recovery is not None and target < self.recovery.target_mps:
@@ -190,6 +199,8 @@ class CurveLimiter:
   def _recover(self, now_ns: int, target_mps: float) -> None:
     if self.cap_mps is None or self.cap_mps >= target_mps:
       return
+    self.target_mps = None  # KOVA kova_limitshow_1215: climbing back
+    self.climbing = True  # KOVA kova_limitshow2_1215 3B: the comma screen ends its number (limit_display, END_HOLD_S)
     if (self.recovery is None or self.recovery.target_mps > target_mps or
         self.cap_mps >= self.recovery.target_mps):
       self.recovery = speed_ramp(self.cap_mps, target_mps, RECOVERY_ACCEL_MPS2, max_jerk_mps3=self.jerk_mps3)

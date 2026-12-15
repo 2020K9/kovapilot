@@ -258,6 +258,9 @@ class CameraRuntime:
     self.cap_decel_mps2: float | None = None
     # KOVA kova_limitsync2_1203: the selected cap is a recovery ramp back to the set speed (camera_shadow.Recovery)
     self.cap_recovery = False
+    # KOVA kova_limitshow_1215: the final target of the selected approach or hold cap (wheel m/s with the cap's trim; None: none or a
+    # recovery ramp) - the comma screen number only, the cap as before. KOVA: 고른 상한의 최종 목표(콤마 화면 숫자만, 상한 그대로).
+    self.cap_target_mps: float | None = None
     # KOVA kova_limitexactimpl_1214: the set speed's ratio of this frame and, per event id, [first ratio, trim (None: not taken
     # again yet), session]
     self.cluster_ratio: float | None = None
@@ -360,9 +363,16 @@ class CameraRuntime:
              if plan.last_cap_mps == cap_mps and self.event_ratios.get(event_id, (None, None))[1] is not None]
     return min(trims, default=1.0)
 
+  def _cap_target(self, cap_mps: float) -> float | None:
+    """KOVA kova_limitshow_1215: the target of the approach or hold giving this cap (the lowest when several give it) with the cap's
+    trim (_trim): the speed that cap comes down to and holds, as the cap of the hold."""
+    targets = [plan.target_mps for plan in self.policy.approaches.values() if plan.last_cap_mps == cap_mps]
+    return min(targets) * self._trim(cap_mps) if targets else None
+
   def speed_cap(self, now_ns: int, ego_mps: float, cruise_mps: float | None) -> float | None:
     self.cap_decel_mps2 = None
     self.cap_recovery = False
+    self.cap_target_mps = None  # KOVA kova_limitshow_1215
     if self.saturated or cruise_mps is None or not isfinite(ego_mps) or ego_mps < 0:
       self.motion.clear()
       self.policy.approaches.clear()
@@ -378,6 +388,7 @@ class CameraRuntime:
     if candidate == "camera":
       # KOVA kova_camdecelfix_1207: the deceleration that approach was planned with (a hurried one plans more than its source's)
       self.cap_decel_mps2 = self.policy.approach_decel(source, selected["speed_mps"])
+      self.cap_target_mps = self._cap_target(selected["speed_mps"])  # KOVA kova_limitshow_1215: 콤마 화면 숫자만
     self.cap_recovery = candidate == "camera_recovery"
     # KOVA kova_limitexactimpl_1214: an approach or hold cap with its event's trim (recovery ramps as they are)
     return selected["speed_mps"] * (self._trim(selected["speed_mps"]) if candidate == "camera" else 1.0)

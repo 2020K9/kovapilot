@@ -119,7 +119,7 @@ def test_7706_road_limit_by_the_v2_rule():
   assert state == {"source": "kovaNaviLegacy", "lastReceivedMonoTime": SEC, "selectedRoadLimitKph": 80, "appSpeedKph": 60.0,
                    "roadLimitKph": 80}
   assert navigation_fields(reader(state), SEC) == {
-    "navigation": {"source": "carrotLegacy", "appVersion": None, "lastReceivedAgeMs": 0}, "speedLimitKph": 80.0}
+    "navigation": {"source": "carrotLegacy", "appVersion": None, "lastReceivedAgeMs": 0}}
   assert legacy_state(nRoadLimitSpeed="60")["roadLimitKph"] == 60  # a number as text, as v2 (_integer)
   # not a limit there: none, as before (the stock one stays suppressed while the app is connected)
   for bad in (0, 5, 115, 250, -10, "115"):
@@ -271,5 +271,5 @@ def test_nmirror_road_limit_reaches_kovalink_and_nothing_else_changes():
   state = nav.navigation(SEC)
   assert state == {"source": "kovaNmirror", "lastReceivedMonoTime": SEC, "selectedRoadLimitKph": 80, "roadLimitKph": 80}
   assert navigation_fields(reader(state), SEC) == {
-    "navigation": {"source": "carrotLegacy", "appVersion": None, "lastReceivedAgeMs": 0}, "speedLimitKph": 80.0}
+    "navigation": {"source": "carrotLegacy", "appVersion": None, "lastReceivedAgeMs": 0}}
   assert six(reader(state))[0] is None  # no guidance: the readers as before

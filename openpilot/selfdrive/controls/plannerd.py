@@ -25,6 +25,7 @@ from openpilot.kovapilot.longitudinal.curve_slowdown import CurveLimits, MIN_MOV
 from openpilot.kovapilot.longitudinal.cluster_speed import set_speed_ratio
 from openpilot.kovapilot.longitudinal.free_accel import TurnAhead
 from openpilot.kovapilot.longitudinal.lane_change_speed import LaneChangeSpeed
+from openpilot.kovapilot.longitudinal.limit_display import limit_targets  # KOVA kova_limitshow_1215: 상한 최종 목표(콤마 화면 숫자만)
 from openpilot.kovapilot.longitudinal.stock_plan import longitudinal_addons  # KOVA kova_teslalongimpl_1210: 테슬라는 우리 종방향 덧붙임 0
 from openpilot.kovapilot.longitudinal.stock_plan import road_limit_cap_allowed  # KOVA kova_teslanavlimitimpl_1211: 도로 제한 상한 모든 차 0
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 목표는 콤마 종방향 차 전부
@@ -231,7 +232,9 @@ def main():
                                   # KOVA kova_limitsync2_1203: a recovery ramp back to the set speed (free road raise not held)
                                   camera_recovery=camera is not None and camera.cap_recovery,
                                   road_limit_recovery=road_limit is not None and road_limit.cap_recovery,
-                                  bump_recovery=bump is not None and bump.cap_recovery)
+                                  bump_recovery=bump is not None and bump.cap_recovery,
+                                  # KOVA kova_limitshow_1215: the caps' final targets, for the comma screen number only
+                                  limit_targets=limit_targets(camera, bump, curve, nav_turn))
       longitudinal_planner.publish(sm, pm)
       if live_profiles is not None:
         if (changed := live_profiles.poll(now_ns)) is not None:

@@ -39,7 +39,7 @@ BEFORE = {  # sha256 at 1ad25bb21 (capnp_*: the logged bytes until kova_navlanef
   "tmap_adv_on": "9305f1bd7d64c4eb364ac16e8377d21320986f82e9a926ab41595c3aecdd8135",
   "tmap_manifest": "78bc1d6ba8cc83577e2cadc995ae538fc7d7681dcbfe5e40c6e15ad795365de0",
   "tmap_protocol_error": "6521b6bb8670422b553faf2632a5d80ff092e9d44ec29eb4495ceffaaaf7dde3",
-  "kovalink_v2": "7a1f769618de8705bea4843c37be21cd47439072985af0e9339278d17b0b559e",
+  "kovalink_v2": "b0b718e6ac7237fddda57c3aaafbfbf846f2fbf735ecff0823fbc24ef23a8de8",
   "kovalink_none": "512aeaa82e5ccfb117cb5b1c9e3d1f20bafa95faee500f1b87f58fdd9e34c2c5",
   "kovalink_legacy": "00904ea6dd706f9559063846e3a41ebe8e980836e71c4f0de08e2a29cb1ab0c4",
   "capnp_v2": "d4511fa86091caf0f80108985694b1051421be1aa6b045118d72197adccc55e2",

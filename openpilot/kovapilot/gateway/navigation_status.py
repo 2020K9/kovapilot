@@ -79,7 +79,7 @@ def lane_guidance(navigation) -> list[dict] | None:
 
 
 def navigation_fields(navigation, now_ns: int) -> dict:
-  """navigation (connection), tbt (KovaLink TbtInstruction), speedLimitKph and laneGuidance from kovaNavigation."""
+  """navigation (connection), tbt (KovaLink TbtInstruction) and laneGuidance from kovaNavigation."""
   try:
     guided = guidance_reported(navigation)  # KOVA kova_navfill_1215: by value, not by the app's name
     received = int(navigation.lastReceivedMonoTime)
@@ -89,9 +89,8 @@ def navigation_fields(navigation, now_ns: int) -> dict:
     fields = {"navigation": status}
     if guided:
       status.update(guidanceActive=bool(navigation.guidanceActive), offRoute=bool(navigation.offRoute))
-    # KOVA kova_navfill_1215: the road limit any app sent (nMirror2 too; KovaLink shows it for every word, drive_hud.dart 'LIMIT')
-    if 10 <= navigation.roadLimitKph <= 200:
-      fields["speedLimitKph"] = float(navigation.roadLimitKph)
+    # KOVA kova_limitshow_1215: speedLimitKph is the comma screen limit number now (limit_fields), not the road limit an app sent.
+    # KOVA: 링크 LIMIT 은 앱이 보낸 길 제한 말고 콤마 화면 숫자(limit_fields).
     if not guided:
       return fields
     current, following = navigation.current, navigation.next
@@ -113,6 +112,25 @@ def navigation_fields(navigation, now_ns: int) -> dict:
     if guidance is not None:
       fields["laneGuidance"] = guidance
     return fields
+  except (AttributeError, TypeError, ValueError):
+    return {}
+
+
+# KOVA kova_limitshow_1215 (janpoo 12/15 20:59:40 '제한속도가 표시되고 해제가 되면 링크에도 값을 없애주면되', 21:02:23 '링크에 카메라 제한
+# 속도도 표시는 해야지', 21:06:55 'A'): KovaLink LIMIT (drive_hud.dart 'LIMIT', SpeedLimitSign) is the comma screen limit number while
+# that is a speed camera, a section or the road limit (longitudinalPlan.kovaLimitReason: limit_display CAMERA, SECTION, ROAD_LIMIT);
+# a speed bump, a curve, a navigation turn or no limit leaves speedLimitKph out, which KovaLink reads as no limit. km/h as the
+# screen's kovaLimitTargetKph (the app shows it in its own unit, unit.fromKph).
+# KOVA: 링크 LIMIT = 콤마 화면 제한 숫자(카메라·구간·도로 제한일 때만) — 방지턱·커브·회전·없음이면 칸 뺌(앱은 없음으로 읽음).
+LIMIT_REASONS = (1, 2, 4)
+LIMIT_FRESH_NS = 1_000_000_000  # plannerd publishes longitudinalPlan at 20 Hz
+
+
+def limit_fields(plan) -> dict:
+  """speedLimitKph from longitudinalPlan (LIMIT_REASONS, 1-254 km/h), else nothing. Display only, never raises."""
+  try:
+    kph = int(plan.kovaLimitTargetKph)
+    return {"speedLimitKph": float(kph)} if int(plan.kovaLimitReason) in LIMIT_REASONS and 0 < kph < 255 else {}
   except (AttributeError, TypeError, ValueError):
     return {}
 

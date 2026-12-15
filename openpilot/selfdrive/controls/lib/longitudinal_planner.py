@@ -138,7 +138,7 @@ class LongitudinalPlanner:
              launch=None, now_ns=0, camera_decel_mps2=None, road_limit_speed_cap=None, road_limit_eligible=False,
              road_limit_decel_mps2=None, bump_speed_cap=None, bump_eligible=False, nav_turn_speed_cap=None, nav_turn_eligible=False,
              lane_change_speed=None, turn_ahead_m=None, nav_known=False, camera_recovery=False, road_limit_recovery=False,
-             bump_recovery=False):
+             bump_recovery=False, limit_targets=None):  # KOVA kova_limitshow_1215: 상한 최종 목표(콤마 화면 숫자만, limit_display)
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
@@ -401,9 +401,11 @@ class LongitudinalPlanner:
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
     # KOVA kova_limithudimpl_1211: the speed cap followed this frame and the set speed, for the comma screen only
+    # KOVA kova_limitshow_1215: and the caps' final targets (plannerd limit_targets). KOVA: 상한 최종 목표도.
     self.kova_limit_display.update(sm, followed=self.speed_cap_followed, source=self.speed_cap_source, recovery=self.speed_cap_recovery,
                                    v_cruise=v_cruise, caps={"camera": camera_speed_cap, "curve": curve_speed_cap, "bump": bump_speed_cap,
-                                                            "road_limit": road_limit_speed_cap, "nav_turn": nav_turn_speed_cap})
+                                                            "road_limit": road_limit_speed_cap, "nav_turn": nav_turn_speed_cap},
+                                   targets=limit_targets)
 
   def update_lane_change_raise(self, v_ego, a_e2e):
     """KOVA lane change speed, a higher target (LaneChangeSpeedPlan.floor): lift only the model candidate towards it, at

@@ -31,7 +31,7 @@ def test_turn_by_turn_reaches_the_kovalink_tbt_fields():
   fields = navigation_fields(navigation_reader(guided_state()), SEC + 250_000_000)
   assert fields["navigation"] == {"source": "carrotV2", "appVersion": "11.2.3.3740", "lastReceivedAgeMs": 250,
                                   "guidanceActive": True, "offRoute": False}
-  assert fields["speedLimitKph"] == 50.0
+  assert "speedLimitKph" not in fields
   assert fields["tbt"] == {"maneuver": "turnLeft", "turnType": 12, "distanceMeters": 300.0, "roadName": "테헤란로",
                            "mainText": "좌회전", "nearDirection": None, "nextManeuver": "slightRight", "nextTurnType": 101,
                            "nextDistanceMeters": 1200.0, "nextRoadName": "강변북로", "remainingDistanceMeters": 12300.0,
@@ -114,7 +114,7 @@ def test_scene_carries_navigation_only_while_navcamd_publishes():
                         rightBlinker=False, brakePressed=False, leftBlindspot=False, rightBlindspot=False)
   sm = Sample(carState=car, kovaNavigation=navigation_reader(guided_state()))
   scene = road_scene(sm, SEC + 1, 0)
-  assert scene["tbt"]["maneuver"] == "turnLeft" and scene["speedLimitKph"] == 50.0
+  assert scene["tbt"]["maneuver"] == "turnLeft" and "speedLimitKph" not in scene
   assert scene["autoLaneChange"]["setting"] == "off" and scene["autoLaneChange"]["laneChange"] == "unknown"
   sm.logMonoTime = {**sm.logMonoTime, "kovaNavigation": 0}  # 1 s old
   later = road_scene(sm, SEC + 1, None)

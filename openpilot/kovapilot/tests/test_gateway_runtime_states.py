@@ -152,7 +152,7 @@ def test_nothing_new_is_read_for_the_display(monkeypatch):
   source = inspect.getsource(telemetry.CerealTelemetry.__init__)
   services = '"carState", "carControl", "selfdriveState", "modelV2", "managerState", "kovaNavigation",'
   assert f"SubMaster([{services}" in source and '"radarTracks", "radarState"])' in source
-  assert source.count('"') == 2 * 8  # the eight services above and no more
+  assert source.count('"') == 2 * 9  # the nine services above and no more
 
   def forbidden(*args, **kwargs):
     raise AssertionError("read for the display")
