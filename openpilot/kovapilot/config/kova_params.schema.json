@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kova.local/schemas/kova_params.schema.json",
+  "title": "KOVA parameter catalog",
+  "type": "object",
+  "required": ["schemaVersion", "defaultLocale", "locales", "groups", "settings"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "minimum": 1},
+    "defaultLocale": {"type": "string", "minLength": 2},
+    "locales": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "minLength": 2}
+    },
+    "groups": {"type": "array", "items": {"$ref": "#/$defs/group"}},
+    "bundles": {"type": "array", "items": {"$ref": "#/$defs/bundle"}, "description": "Optional: settings sharing a bundleId are shown as one item; each keeps its own key and value"},
+    "conditions": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "description": "Vehicle and start conditions a setting can depend on (kova_settingsfix_1204): the id a dependency names, its title, how to meet it (guide, and restartGuide for one saved for the next start) and why a car cannot (unsupportedReason). The comma judges every condition (kovapilot/config/setting_conditions.py); KovaLink only draws the result."},
+    "settings": {"type": "array", "items": {"$ref": "#/$defs/setting"}}
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "group": {
+      "type": "object",
+      "required": ["id", "title", "description"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "order": {"type": "integer"},
+        "title": {"$ref": "#/$defs/localizedText"},
+        "description": {"$ref": "#/$defs/localizedText"}
+      },
+      "additionalProperties": true
+    },
+    "bundle": {
+      "type": "object",
+      "required": ["id", "groupId", "title", "description"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "groupId": {"type": "string"},
+        "order": {"type": "integer"},
+        "title": {"$ref": "#/$defs/localizedText"},
+        "description": {"$ref": "#/$defs/localizedText"}
+      },
+      "additionalProperties": true
+    },
+    "condition": {
+      "type": "object",
+      "required": ["id", "title", "guide", "unsupportedReason"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][A-Za-z0-9]*$"},
+        "title": {"$ref": "#/$defs/localizedText"},
+        "guide": {"$ref": "#/$defs/localizedText", "description": "How to meet it when unmet, one step of the guide text"},
+        "restartGuide": {"$ref": "#/$defs/localizedText", "description": "The step while it waits for the next start (pendingRestart)"},
+        "unsupportedReason": {"$ref": "#/$defs/localizedText", "description": "Why this car or release cannot meet it"}
+      },
+      "additionalProperties": false
+    },
+    "dependency": {
+      "type": "object",
+      "required": ["title"],
+      "oneOf": [{"required": ["condition"]}, {"required": ["setting", "equals"]}, {"required": ["setting", "in"]}],
+      "properties": {
+        "condition": {"type": "string", "description": "A conditions[] id; with setting, the setting that changes it (shown in its place, not as a parent)"},
+        "setting": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "equals": {"type": "number"},
+        "in": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number"}},
+        "title": {"$ref": "#/$defs/localizedText"}
+      },
+      "additionalProperties": false
+    },
+    "setting": {
+      "type": "object",
+      "required": ["key", "groupId", "type", "defaultValue", "title", "description", "access", "risk", "applyPolicy", "availability"],
+      "properties": {
+        "key": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]*$"},
+        "groupId": {"type": "string"},
+        "bundleId": {"type": "string", "description": "Optional bundle id; the bundle must be in the same group"},
+        "order": {"type": "integer"},
+        "type": {"enum": ["integer", "number", "enum"]},
+        "defaultValue": {"type": "number"},
+        "control": {"enum": ["switch"], "description": "Optional widget hint for an enum with integer values 0 and 1"},
+        "title": {"$ref": "#/$defs/localizedText"},
+        "description": {"$ref": "#/$defs/localizedText"},
+        "access": {"enum": ["readOnly", "readWrite"]},
+        "risk": {"enum": ["display", "behavior", "control"]},
+        "applyPolicy": {"enum": ["immediate", "offroad", "parked", "restart"]},
+        "savePolicy": {"enum": ["legacy", "anytime", "parked"]},
+        "availability": {"enum": ["available", "pendingConsumer", "unsupported"]},
+        "requiredCapabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+        "statusTitle": {"$ref": "#/$defs/localizedText", "description": "Title of the setting's KovaLink status row (runtimeStates); the title when absent"},
+        "offValue": {"oneOf": [{"type": "number"}, {"const": "none"}], "description": "The value that turns it off (the status row 'off', the value a car uses while a condition is not met); 'none': always on (display choices)"},
+        "errorValue": {"type": "number", "description": "The value the car code uses when the saved settings cannot be read; the defaultValue when absent"},
+        "optionRequires": {
+          "type": "object",
+          "description": "Conditions of single values, keyed by the value as text: requires (dependencies, as above) and the value the car runs instead while they do not hold (fallback)",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["requires", "fallback"],
+            "properties": {"requires": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/dependency"}}, "fallback": {"type": "number"}},
+            "additionalProperties": false
+          }
+        },
+        "storage": {
+          "type": "object",
+          "description": "A setting kept outside the KovaParams store (the gateway reads and writes it there): a stock Params key, inverted when the Params bool is the opposite of the value",
+          "required": ["kind", "param"],
+          "properties": {"kind": {"const": "params"}, "param": {"type": "string", "minLength": 1}, "inverted": {"type": "boolean"}},
+          "additionalProperties": false
+        },
+        "readers": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}, "description": "Python modules of the car code that read the value (checked by kovapilot/tests/test_settings_structure.py)"},
+        "dependencies": {
+          "type": "array",
+          "minItems": 1,
+          "description": "In order: the order of the guide text. The first setting dependency (setting with equals or in, no condition) is the parent the setting is drawn under.",
+          "items": {"$ref": "#/$defs/dependency"}
+        },
+        "minimum": {"type": "number", "description": "integer/number only: inclusive lower bound"},
+        "maximum": {"type": "number", "description": "integer/number only: inclusive upper bound"},
+        "step": {"type": "number", "exclusiveMinimum": 0, "description": "integer/number only: UI step"},
+        "unit": {"$ref": "#/$defs/localizedText", "description": "integer/number only: localized unit label"},
+        "options": {"type": "array", "minItems": 1, "items": {"type": "integer"}, "description": "enum only: allowed integer values"},
+        "optionTitles": {"type": "object", "additionalProperties": {"$ref": "#/$defs/localizedText"}, "description": "enum only: localized title for every option, keyed by the option value as text"}
+      },
+      "additionalProperties": true
+    }
+  }
+}

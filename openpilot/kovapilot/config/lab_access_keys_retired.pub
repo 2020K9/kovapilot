@@ -1,0 +1,6 @@
+# Lab access keys that kovapilot replaced (kova_labkey_1204, gateway/lab_access.py).
+# To change the key in a release: move the old line of lab_access_key.pub here (one key line each, as it was) and put
+# the new key line in lab_access_key.pub. POST /v1/lab-access/install then removes, from the comma's SSH keys, only the
+# lines whose key (type and base64 key data) is listed here, and adds the new key. A line is never picked by its comment.
+# 배포에서 키를 바꿀 때: lab_access_key.pub의 옛 줄을 여기로 옮기고(한 줄에 키 하나, 그대로) 새 키 줄을 lab_access_key.pub에 넣는다.
+# 링크에서 넣기를 누르면 콤마 SSH 키에서 여기 있는 키와 키 값이 같은 줄만 지우고 새 키를 넣는다(이름표로는 고르지 않는다).

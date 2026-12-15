@@ -1,0 +1,622 @@
+"""Validated KOVA settings catalog and revisioned runtime value storage."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+import math
+from pathlib import Path
+from threading import RLock
+from typing import Any, Protocol
+
+
+KOVA_PARAMS_KEY = "KovaParams"
+# janpoo 11/29: the automatic engagement is now automatic cruise (10-Rules/FEATURE_DEFINITIONS.md in the vault), with a new
+# key; the old value is not carried over (set it again), the old key is retired.
+AUTO_CRUISE_KEY = "engagement.auto_cruise"
+AUTO_ENGAGE_RETIRED_KEY = "engagement.auto_engage"
+BRIGHTNESS_MODE_KEY = "display.onroad_brightness_mode"
+BRIGHTNESS_MODE_AUTO, BRIGHTNESS_MODE_AUTO_DARK, BRIGHTNESS_MODE_FIXED = range(3)
+_LEGACY_BRIGHTNESS_MODES = {
+  "auto": BRIGHTNESS_MODE_AUTO, "auto_dark": BRIGHTNESS_MODE_AUTO_DARK, "fixed": BRIGHTNESS_MODE_FIXED,
+}
+CURVE_SLOWDOWN_KEY = "cruise.curve_slowdown"
+NAV_TURN_SLOWDOWN_KEY = "cruise.nav_turn_slowdown"
+CAMERA_PROFILE_KEY = "navigation.speed_camera_profile"
+# KOVA kova_mobilecam_1215 (janpoo 12/15 07:46:12 'A', 08:48:34 '2. A', 09:31:09 '추천대로햐'): the app's mobile speed cameras
+# (TMAP type 7) slowed for like the fixed ones by the camera profile (navcamd, kova_navi_udp.mobile_as_camera), off by default.
+# KOVA: 이동식 카메라 감속 칸(기본 끔) — 켜면 앱의 이동식(7)도 고정식처럼.
+MOBILE_CAMERA_KEY = "navigation.mobile_camera_slowdown"
+# KOVA kova_paramstree_1208 (janpoo 12/08 13:01:07, 13:33:17 3-2 A, 3-3 A): retired - the road limit slowdown of the sync 2 follows
+# the driving personality (personality_weights.ROAD_LIMIT_PROFILE); the key stays for RETIRED_KEYS (a saved value is not read).
+# KOVA: 은퇴 — 동기화 2 의 도로 제한 감속은 주행 성향 칸을 따름. 저장값은 안 읽고 다음 쓰기에서 지움.
+ROAD_LIMIT_PROFILE_KEY = "navigation.road_speed_limit_profile"
+# KOVA kova_paramstree2_1208 (janpoo 12/08 13:33:17 'the stock MAIN/LFA sync out of the user settings, always on in the code',
+# 15:46:24): retired - card turns the stock camera MAIN/LFA sync and the stock HDA road class on at every start where the car
+# takes them (card.py); a saved value is not read and is dropped at the next write, the settings import skips it.
+# KOVA kova_paramstree2_1208: 은퇴 — 순정 MAIN·LFA 맞추기·일반도로 HDA 는 설정 없이 지원 차에서 늘 켬. 저장값은 안 읽고 다음 쓰기에서 지움.
+STOCK_HDA_SYNC_RETIRED_KEY = "steering.stock_hda_sync"
+STOCK_HDA_ROAD_RETIRED_KEY = "steering.stock_hda_road_override"
+# KOVA kova_paramstree2_1208 (janpoo 12/08 15:54, 16:18:29 'B'): retired - card turns the stock LFA green on at every start where
+# the car takes it (CAN FD angle steering), as with it saved on; a saved value is not read and is dropped at the next write.
+# KOVA kova_paramstree2_1208: 은퇴 — 콤마 조향 중 순정 LFA 켜기는 설정 없이 지원 차에서 늘 켬. 저장값은 안 읽고 다음 쓰기에서 지움.
+STOCK_LFA_GREEN_RETIRED_KEY = "steering.stock_lfa_green"
+# KOVA kova_frontcell_1209 (janpoo 12/09 14:01 '차로의 차량 존재 여부를 더하자·차선 카메라 제거'): retired - the lane line camera (process
+# kovalaned, kova_laneguardfix_1203) is removed and the navigation outermost lane always blocks the automatic start; a saved
+# value (the janpoo comma has 2) is not read and is dropped at the next write, the settings import skips it.
+# KOVA kova_frontcell_1209: 은퇴 — 차선 카메라 뺌, 저장값(장푸님 차 2)은 안 읽고 다음 쓰기에서 지움.
+LANE_CAMERA_RETIRED_KEY = "steering.lane_camera_nav_edge"
+# KOVA kova_adrvonly2_1210 (janpoo 12/10 10:11·10:17 '가'): retired - the driver's turn signal hold goes by the camera 0x1EA on
+# every car whose start fingerprint shows it (no switch), elsewhere it does not run; a saved value is not read and is dropped at
+# the next write, the settings import skips it.
+# KOVA kova_adrvonly2_1210: 은퇴 — 0x1EA 가 보인 차는 늘 0x1EA 로 유지(스위치 없음), 아닌 차는 유지 안 함. 저장값은 안 읽고 다음 쓰기에서 지움.
+ADRV_BLINKER_HOLD_RETIRED_KEY = "steering.driver_blinker_adrv_hold"
+# kova_limitsync_1203 (janpoo 12/03 20:18): the road speed limit sync (card). KOVA kova_limitlower_1208 (janpoo 12/08 20:11:50,
+# 20:16:59 '1. A 2. A'): now 0 off / 1 on = lower only under a new key; the old key (0 off, 1 raise only, 2 raise and lower)
+# moves to it (RENAMED_KEYS: 2 on, 1 and 0 off).
+# KOVA: 도로 제한 속도 동기화 — 끔·켬(내리기만) 새 키, 옛 키 값은 옮김(옛 2 → 켬, 옛 1·0 → 끔).
+ROAD_LIMIT_SYNC_KEY = "navigation.road_speed_limit_lower"
+ROAD_LIMIT_SYNC_OLD_KEY = "navigation.road_speed_limit_sync"
+SPEED_BUMP_PROFILE_KEY = "navigation.speed_bump_profile"
+CRUISE_SYNC_KEY = "cruise.accelerator_sync"
+CRUISE_SYNC_SHADOW_KEY = "cruise.accelerator_sync_stock_shadow"
+# KOVA kova_paramstree_1208 (janpoo 12/08 12:48:24 decision 6): the labs switch; the settings under it (now the stock ACC sync
+# diagnostics) are shown and run only while it is on (a setting dependency, config/setting_conditions.py).
+# KOVA: 실험실 스위치 — 그 밑 설정(지금은 순정 ACC 동기화 진단)은 켜져 있을 때만 보이고 돎.
+LABS_ENABLED_KEY = "labs.enabled"
+LEGACY_PARAM_KEYS = {
+  CRUISE_SYNC_KEY: "CruiseAcceleratorSync",
+  CRUISE_SYNC_SHADOW_KEY: "CruiseAcceleratorSyncStockShadow",
+}
+LANE_CHANGE_MODE_KEY = "steering.lane_change_mode"
+# Settings replaced by a new key: when the new key has no saved value yet, the saved old value moves to it through the
+# map (other values: the new default), then the old key is dropped as a retired one. steering.auto_lane_change
+# 0 (stock nudge) / 1 (automatic) became steering.lane_change_mode 1 (on steering input) / 2 (automatic), so a saved
+# choice keeps its behaviour; 0 (off) is new.
+RENAMED_KEYS = {
+  "steering.auto_lane_change": (LANE_CHANGE_MODE_KEY, {0: 1, 1: 2}),
+  # navigation.auto_blinker 0 (off) / 1 (on, forks and exits; never available, no car could turn the signal on) became
+  # steering.auto_blinker 0 (off) / 1 (navigation turns and forks) / 2 (and lane changes), janpoo 2026-11-30 10:57
+  "navigation.auto_blinker": ("steering.auto_blinker", {0: 0, 1: 1}),
+  # KOVA kova_limitlower_1208 (janpoo 12/08 20:16:59 '2. A'): the road speed limit sync 0 off / 1 raise only / 2 raise and lower
+  # became 0 off / 1 on (lower only): 2 moves to on, 1 and 0 to off (no raise any more).
+  # KOVA: 옛 2(올리고 내리기) → 켬, 옛 1(올리기만)·0 → 끔.
+  ROAD_LIMIT_SYNC_OLD_KEY: (ROAD_LIMIT_SYNC_KEY, {0: 0, 1: 0, 2: 1}),
+}
+# Settings that were removed from the catalog. A saved value is ignored when read and dropped when the store is next
+# initialized or written. cruise.lead_restart_response: following a stopped lead away now follows the driving
+# personality (kovapilot/config/personality_weights.py). navigation.road_speed_limit_profile (kova_paramstree_1208): the road
+# limit slowdown of the sync 2 follows the driving personality too, nothing carried over (janpoo 12/08 13:01:07).
+# KOVA: 도로 제한속도 프로필 키 은퇴(저장값 옮기기 0).
+RETIRED_KEYS = frozenset({"cruise.lead_restart_response", "steering.trailer_mode", AUTO_ENGAGE_RETIRED_KEY, ROAD_LIMIT_PROFILE_KEY,
+                          STOCK_HDA_SYNC_RETIRED_KEY, STOCK_HDA_ROAD_RETIRED_KEY, STOCK_LFA_GREEN_RETIRED_KEY,  # KOVA kova_paramstree2_1208
+                          LANE_CAMERA_RETIRED_KEY,  # KOVA kova_frontcell_1209
+                          ADRV_BLINKER_HOLD_RETIRED_KEY,  # KOVA kova_adrvonly2_1210
+                          *RENAMED_KEYS})
+CATALOG_PATH = Path(__file__).with_name("kova_params.json")
+# kova_settingsfix_1204 (janpoo 12/04 11:15, 13:47, 13:54): kova_params.json is the one definition of every setting. A setting
+# with "storage" is kept outside the KovaParams store (a stock Params key the gateway reads and writes: openpilot
+# longitudinal, automatic updates); every other one is a KovaParams value.
+OFF_NONE = "none"  # offValue of a choice that is never off (display settings)
+# the risks a KovaLink client on the same Wi-Fi may save (gateway app.py LOCAL_NETWORK_WRITE_RISKS; the settings import
+# takes the same, kova_settingsfix_1204)
+APP_WRITE_RISKS = frozenset(("display", "comfort", "behavior", "control"))
+
+
+def stored_in_kova_params(setting: dict[str, Any]) -> bool:
+  """The setting's value is kept in the KovaParams store (no "storage" of its own)."""
+  return "storage" not in setting
+
+
+def kova_params_settings(catalog: dict[str, Any]) -> list[dict[str, Any]]:
+  """The settings of a catalog that the KovaParams store keeps, in catalog order."""
+  return [setting for setting in catalog["settings"] if stored_in_kova_params(setting)]
+
+
+_bundled_cache: tuple[tuple[int, int, int] | None, dict[str, Any]] | None = None
+_bundled_lock = RLock()
+
+
+def bundled_setting(key: str) -> dict[str, Any]:
+  """A copy of one setting of the bundled catalog (read again only when kova_params.json changed)."""
+  global _bundled_cache
+  with _bundled_lock:
+    try:
+      st = CATALOG_PATH.stat()
+      stamp = (st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+      stamp = None
+    if _bundled_cache is None or stamp is None or _bundled_cache[0] != stamp:
+      _bundled_cache = (stamp, {setting["key"]: setting for setting in load_bundled_catalog()["settings"]})
+    return deepcopy(_bundled_cache[1][key])
+
+
+def _migrate_renamed(values: dict[str, Any]) -> dict[str, Any]:
+  values = dict(values)
+  for old, (new, mapping) in RENAMED_KEYS.items():
+    if old in values and new not in values:
+      old_value = int(values[old]) if type(values[old]) is bool else values[old]
+      if type(old_value) is int and old_value in mapping:
+        values[new] = mapping[old_value]
+  return values
+
+
+class KovaParamsError(ValueError):
+  pass
+
+
+class KovaParamsValidationError(KovaParamsError):
+  pass
+
+
+class KovaParamsRevisionConflict(KovaParamsError):
+  pass
+
+
+class KovaParamsApplyPolicyError(KovaParamsError):
+  pass
+
+
+class KovaParamsReadOnlyError(KovaParamsError):
+  pass
+
+
+class KovaParamsBackend(Protocol):
+  def get(self, key: str) -> Any: ...
+  def put(self, key: str, value: Any, block: bool = False) -> None: ...
+
+
+class ParamsKovaParamsBackend:
+  def __init__(self, params: Any | None = None) -> None:
+    if params is None:
+      from openpilot.common.params import Params
+      params = Params()
+    self._params = params
+
+  def get(self, key: str) -> Any:
+    return self._params.get(key)
+
+  def put(self, key: str, value: Any, block: bool = False) -> None:
+    self._params.put(key, value, block=block)
+
+  def legacy_bool(self, key: str) -> bool | None:
+    legacy_key = LEGACY_PARAM_KEYS.get(key)
+    return self._params.get(legacy_key) if legacy_key is not None else None
+
+  def has_saved_settings(self) -> bool:
+    return Path(self._params.get_param_path(KOVA_PARAMS_KEY)).exists()
+
+
+def load_bundled_catalog() -> dict[str, Any]:
+  with CATALOG_PATH.open(encoding="utf-8") as catalog_file:
+    catalog = json.load(catalog_file)
+  validate_catalog(catalog)
+  for setting in catalog["settings"]:
+    if setting["type"] not in ("integer", "number", "enum") or any(type(option) is not int for option in setting.get("options", [])):
+      raise KovaParamsValidationError(f"bundled setting {setting['key']} must have numeric values")
+  _validate_bundled_definition(catalog)
+  return catalog
+
+
+def _validate_bundled_definition(catalog: dict[str, Any]) -> None:
+  """kova_settingsfix_1204: what the bundled catalog must say of every setting (a test catalog may leave it out): the
+  KovaLink status row title and off value (no list in the gateway any more), the condition table, and an off value for
+  every setting with a condition (a hidden setting is off on the car too)."""
+  if not isinstance(catalog.get("conditions"), list):
+    raise KovaParamsValidationError("bundled catalog needs the conditions table")
+  for setting in catalog["settings"]:
+    key = setting["key"]
+    if "statusTitle" not in setting or "offValue" not in setting:
+      raise KovaParamsValidationError(f"bundled setting {key} needs statusTitle and offValue")
+    if (setting.get("dependencies") or setting.get("optionRequires")) and setting["offValue"] == OFF_NONE:
+      raise KovaParamsValidationError(f"bundled setting {key} has conditions and needs an off value")
+    if not isinstance(setting.get("readers"), list) or not setting["readers"]:
+      raise KovaParamsValidationError(f"bundled setting {key} needs the modules that read it (readers)")
+
+
+def _validate_localized_text(value: Any, locales: set[str], field: str) -> None:
+  if not isinstance(value, dict) or not value:
+    raise KovaParamsValidationError(f"{field} must be a non-empty localized object")
+  if not locales.issubset(value) or any(not isinstance(value[locale], str) or not value[locale] for locale in locales):
+    raise KovaParamsValidationError(f"{field} must contain non-empty text for every locale")
+
+
+def _is_number(value: Any) -> bool:
+  return type(value) in (int, float) and math.isfinite(value)
+
+
+def _enum_contains(options: Any, value: Any) -> bool:
+  # Exact type match: JSON true must not select option 1, and 1.0 must not select 1.
+  return isinstance(options, list) and any(type(option) is type(value) and option == value for option in options)
+
+
+def _validate_value(setting: dict[str, Any], value: Any) -> None:
+  setting_type = setting["type"]
+  valid = {
+    "boolean": type(value) is bool,
+    "integer": type(value) is int,
+    "number": _is_number(value),
+    "string": isinstance(value, str),
+    "enum": _enum_contains(setting.get("options"), value),
+  }.get(setting_type, False)
+  if not valid:
+    raise KovaParamsValidationError(f"invalid value for {setting['key']}: expected {setting_type}")
+  if setting_type in ("integer", "number"):
+    minimum = setting.get("minimum")
+    maximum = setting.get("maximum")
+    if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
+      raise KovaParamsValidationError(f"value out of range for {setting['key']}: allowed {minimum}..{maximum}")
+
+
+def _validate_constraints(setting: dict[str, Any], locales: set[str]) -> None:
+  key = setting["key"]
+  setting_type = setting.get("type")
+  if "control" in setting and (setting["control"] != "switch" or setting_type != "enum" or
+                                not all(_enum_contains(setting.get("options"), option) for option in (0, 1)) or
+                                len(setting["options"]) != 2):
+    raise KovaParamsValidationError(f"switch control for {key} requires integer options 0 and 1")
+  if setting_type in ("integer", "number"):
+    bound_type_ok = (lambda bound: type(bound) is int) if setting_type == "integer" else _is_number
+    for field in ("minimum", "maximum"):
+      if field in setting and not bound_type_ok(setting[field]):
+        raise KovaParamsValidationError(f"{field} for {key} must be a finite {setting_type}")
+    if "minimum" in setting and "maximum" in setting and setting["minimum"] > setting["maximum"]:
+      raise KovaParamsValidationError(f"minimum for {key} must not exceed maximum")
+    if "step" in setting and (not bound_type_ok(setting["step"]) or setting["step"] <= 0):
+      raise KovaParamsValidationError(f"step for {key} must be a positive {setting_type}")
+    if "unit" in setting:
+      _validate_localized_text(setting["unit"], locales, f"setting {key} unit")
+  elif any(field in setting for field in ("minimum", "maximum", "step", "unit")):
+    raise KovaParamsValidationError(f"numeric constraints are only valid for integer or number settings: {key}")
+
+  if setting_type == "enum":
+    options = setting.get("options")
+    if not isinstance(options, list) or not options or any(type(option) not in (str, int) for option in options):
+      raise KovaParamsValidationError(f"options for {key} must be a non-empty string or integer array")
+    if len({(type(option), option) for option in options}) != len(options):
+      raise KovaParamsValidationError(f"options for {key} must be unique")
+    option_titles = setting.get("optionTitles")
+    if option_titles is not None:
+      if not isinstance(option_titles, dict) or set(option_titles) != {str(option) for option in options}:
+        raise KovaParamsValidationError(f"optionTitles for {key} must title every option")
+      for option, title in option_titles.items():
+        _validate_localized_text(title, locales, f"setting {key} option {option} title")
+  elif "options" in setting or "optionTitles" in setting:
+    raise KovaParamsValidationError(f"options are only valid for enum settings: {key}")
+
+
+def _validate_dependency(dependency: Any, key: str, by_key: dict[str, dict[str, Any]], locales: set[str],
+                         conditions: set[str] | None, field: str) -> None:
+  if not isinstance(dependency, dict):
+    raise KovaParamsValidationError(f"invalid {field} for {key}")
+  _validate_localized_text(dependency.get("title"), locales, f"{field} title for {key}")
+  if set(dependency) - {"condition", "setting", "equals", "in", "title"}:
+    raise KovaParamsValidationError(f"unknown {field} field for {key}")
+  if "condition" in dependency:
+    condition, linked_setting = dependency["condition"], dependency.get("setting")
+    if (not isinstance(condition, str) or not condition or "equals" in dependency or "in" in dependency or
+        ("setting" in dependency and (not isinstance(linked_setting, str) or not linked_setting or linked_setting == key))):
+      raise KovaParamsValidationError(f"invalid condition {field} for {key}")
+    if conditions is not None and condition not in conditions:
+      raise KovaParamsValidationError(f"unknown condition {condition} for {key}")
+    if conditions is not None and "setting" in dependency and linked_setting not in by_key:
+      raise KovaParamsValidationError(f"condition {condition} of {key} names an unknown setting")
+    return
+  linked_setting = dependency.get("setting")
+  if not isinstance(linked_setting, str) or linked_setting == key or linked_setting not in by_key:
+    raise KovaParamsValidationError(f"invalid setting {field} for {key}")
+  if ("equals" in dependency) == ("in" in dependency):
+    raise KovaParamsValidationError(f"setting {field} for {key} needs equals or in")
+  if "equals" in dependency:
+    _validate_value(by_key[linked_setting], dependency.get("equals"))
+  else:
+    values = dependency["in"]
+    if not isinstance(values, list) or not values or len({(type(v), v) for v in values}) != len(values):
+      raise KovaParamsValidationError(f"setting {field} for {key} needs unique values in")
+    for value in values:
+      _validate_value(by_key[linked_setting], value)
+
+
+def _validate_dependencies(settings: list[dict[str, Any]], locales: set[str], conditions: set[str] | None = None) -> None:
+  by_key = {setting["key"]: setting for setting in settings}
+  parents: dict[str, set[str]] = {}
+  for key, setting in by_key.items():
+    dependencies = setting.get("dependencies", [])
+    if not isinstance(dependencies, list):
+      raise KovaParamsValidationError(f"dependencies for {key} must be an array")
+    for dependency in dependencies:
+      _validate_dependency(dependency, key, by_key, locales, conditions, "dependency")
+    option_requires = setting.get("optionRequires", {})
+    if not isinstance(option_requires, dict):
+      raise KovaParamsValidationError(f"optionRequires for {key} must be an object")
+    options = {str(option) for option in setting.get("options", [])}
+    for option, rule in option_requires.items():
+      if option not in options or not isinstance(rule, dict) or set(rule) != {"requires", "fallback"}:
+        raise KovaParamsValidationError(f"invalid optionRequires {option} for {key}")
+      if not isinstance(rule["requires"], list) or not rule["requires"]:
+        raise KovaParamsValidationError(f"optionRequires {option} for {key} needs requires")
+      for dependency in rule["requires"]:
+        _validate_dependency(dependency, key, by_key, locales, conditions, "option requirement")
+      _validate_value(setting, rule["fallback"])
+      if str(rule["fallback"]) == option or str(rule["fallback"]) in option_requires:
+        raise KovaParamsValidationError(f"optionRequires {option} for {key} needs a fallback without conditions")
+    linked = [d.get("setting") for d in dependencies if "condition" not in d]
+    linked += [d.get("setting") for rule in option_requires.values() for d in rule["requires"] if "condition" not in d]
+    parents[key] = {setting_key for setting_key in linked if setting_key}
+  # no setting may depend on itself through others (a loop could never be shown)
+  done: set[str] = set()
+
+  def visit(key: str, path: tuple[str, ...]) -> None:
+    if key in path:
+      raise KovaParamsValidationError(f"setting dependencies form a loop: {' -> '.join((*path, key))}")
+    if key in done:
+      return
+    for parent in parents.get(key, ()):
+      visit(parent, (*path, key))
+    done.add(key)
+
+  for key in by_key:
+    visit(key, ())
+
+
+def _validate_conditions(catalog: dict[str, Any], locales: set[str]) -> set[str] | None:
+  """The optional condition table (kova_settingsfix_1204); None when the catalog has none (any condition id then)."""
+  if "conditions" not in catalog:
+    return None
+  table = catalog["conditions"]
+  if not isinstance(table, list):
+    raise KovaParamsValidationError("catalog conditions must be an array")
+  ids: set[str] = set()
+  for condition in table:
+    if not isinstance(condition, dict) or not isinstance(condition.get("id"), str) or not condition["id"] or condition["id"] in ids:
+      raise KovaParamsValidationError("condition ids must be unique strings")
+    if set(condition) - {"id", "title", "guide", "restartGuide", "unsupportedReason"}:
+      raise KovaParamsValidationError(f"unknown field in condition {condition['id']}")
+    for field in ("title", "guide", "unsupportedReason"):
+      _validate_localized_text(condition.get(field), locales, f"condition {condition['id']} {field}")
+    if "restartGuide" in condition:
+      _validate_localized_text(condition["restartGuide"], locales, f"condition {condition['id']} restartGuide")
+    ids.add(condition["id"])
+  return ids
+
+
+def _validate_definition_fields(setting: dict[str, Any], locales: set[str]) -> None:
+  """Optional fields of kova_settingsfix_1204: statusTitle, offValue, errorValue, storage, readers."""
+  key = setting["key"]
+  if "statusTitle" in setting:
+    _validate_localized_text(setting["statusTitle"], locales, f"setting {key} statusTitle")
+  if "offValue" in setting and setting["offValue"] != OFF_NONE:
+    _validate_value(setting, setting["offValue"])
+  if "errorValue" in setting:
+    _validate_value(setting, setting["errorValue"])
+  if "storage" in setting:
+    storage = setting["storage"]
+    if (not isinstance(storage, dict) or storage.get("kind") != "params" or not isinstance(storage.get("param"), str) or
+        not storage["param"] or set(storage) - {"kind", "param", "inverted"} or type(storage.get("inverted", False)) is not bool):
+      raise KovaParamsValidationError(f"invalid storage for {key}")
+  if "readers" in setting:
+    readers = setting["readers"]
+    if not isinstance(readers, list) or any(not isinstance(r, str) or not r for r in readers) or len(set(readers)) != len(readers):
+      raise KovaParamsValidationError(f"readers for {key} must be unique module names")
+
+
+def _validate_bundles(catalog: dict[str, Any], group_ids: set[str], locales: set[str]) -> None:
+  """Optional bundles: settings with the same bundleId are drawn as one item; each keeps its own value."""
+  bundles = catalog.get("bundles", [])
+  if not isinstance(bundles, list):
+    raise KovaParamsValidationError("catalog bundles must be an array")
+  bundle_groups: dict[str, str] = {}
+  for bundle in bundles:
+    if not isinstance(bundle, dict) or not isinstance(bundle.get("id"), str) or not bundle["id"] or bundle["id"] in bundle_groups:
+      raise KovaParamsValidationError("bundle ids must be unique strings")
+    if bundle.get("groupId") not in group_ids:
+      raise KovaParamsValidationError(f"unknown group for bundle {bundle['id']}")
+    if "order" in bundle and type(bundle["order"]) is not int:
+      raise KovaParamsValidationError(f"order for bundle {bundle['id']} must be an integer")
+    _validate_localized_text(bundle.get("title"), locales, f"bundle {bundle['id']} title")
+    _validate_localized_text(bundle.get("description"), locales, f"bundle {bundle['id']} description")
+    bundle_groups[bundle["id"]] = bundle["groupId"]
+  members = dict.fromkeys(bundle_groups, 0)
+  for setting in catalog["settings"]:
+    if "bundleId" not in setting:
+      continue
+    bundle_id = setting["bundleId"]
+    if bundle_id not in bundle_groups:
+      raise KovaParamsValidationError(f"unknown bundle for {setting['key']}")
+    if bundle_groups[bundle_id] != setting["groupId"]:
+      raise KovaParamsValidationError(f"bundle {bundle_id} and {setting['key']} must share a group")
+    members[bundle_id] += 1
+  if any(count == 0 for count in members.values()):
+    raise KovaParamsValidationError("every bundle needs at least one setting")
+
+
+def validate_catalog(catalog: Any) -> None:
+  if not isinstance(catalog, dict) or catalog.get("schemaVersion") != 1:
+    raise KovaParamsValidationError("catalog schemaVersion must be 1")
+  locales_value = catalog.get("locales")
+  if not isinstance(locales_value, list) or not locales_value or any(not isinstance(locale, str) for locale in locales_value):
+    raise KovaParamsValidationError("catalog locales must be a non-empty string array")
+  locales = set(locales_value)
+  if len(locales) != len(locales_value) or catalog.get("defaultLocale") not in locales:
+    raise KovaParamsValidationError("catalog locales must be unique and include defaultLocale")
+
+  groups = catalog.get("groups")
+  settings = catalog.get("settings")
+  if not isinstance(groups, list) or not isinstance(settings, list):
+    raise KovaParamsValidationError("catalog groups and settings must be arrays")
+  group_ids: set[str] = set()
+  for group in groups:
+    if not isinstance(group, dict) or not isinstance(group.get("id"), str) or group["id"] in group_ids:
+      raise KovaParamsValidationError("group ids must be unique strings")
+    group_ids.add(group["id"])
+    _validate_localized_text(group.get("title"), locales, f"group {group['id']} title")
+    _validate_localized_text(group.get("description"), locales, f"group {group['id']} description")
+
+  setting_keys: set[str] = set()
+  for setting in settings:
+    if not isinstance(setting, dict) or not isinstance(setting.get("key"), str) or setting["key"] in setting_keys:
+      raise KovaParamsValidationError("setting keys must be unique strings")
+    setting_keys.add(setting["key"])
+    if setting.get("groupId") not in group_ids:
+      raise KovaParamsValidationError(f"unknown group for {setting['key']}")
+    if setting.get("access") not in ("readOnly", "readWrite"):
+      raise KovaParamsValidationError(f"invalid access for {setting['key']}")
+    if setting.get("applyPolicy") not in ("immediate", "offroad", "parked", "restart"):
+      raise KovaParamsValidationError(f"invalid applyPolicy for {setting['key']}")
+    if setting.get("savePolicy", "legacy") not in ("legacy", "anytime", "parked"):
+      raise KovaParamsValidationError(f"invalid savePolicy for {setting['key']}")
+    if setting.get("availability") not in ("available", "pendingConsumer", "unsupported"):
+      raise KovaParamsValidationError(f"invalid availability for {setting['key']}")
+    _validate_localized_text(setting.get("title"), locales, f"setting {setting['key']} title")
+    _validate_localized_text(setting.get("description"), locales, f"setting {setting['key']} description")
+    _validate_constraints(setting, locales)
+    _validate_value(setting, setting.get("defaultValue"))
+    _validate_definition_fields(setting, locales)
+  _validate_dependencies(settings, locales, _validate_conditions(catalog, locales))
+  _validate_bundles(catalog, group_ids, locales)
+
+
+class KovaParamsStore:
+  def __init__(self, backend: KovaParamsBackend, catalog: dict[str, Any] | None = None) -> None:
+    self._backend = backend
+    self._catalog = deepcopy(catalog) if catalog is not None else load_bundled_catalog()
+    validate_catalog(self._catalog)
+    # the values this store keeps: every setting without a storage of its own (kova_settingsfix_1204)
+    self._settings = {setting["key"]: setting for setting in kova_params_settings(self._catalog)}
+    self._lock = RLock()
+
+  def _default_state(self) -> dict[str, Any]:
+    return {
+      "schemaVersion": self._catalog["schemaVersion"],
+      "revision": 0,
+      "values": {key: setting["defaultValue"] for key, setting in self._settings.items()},
+    }
+
+  def _read_state(self) -> dict[str, Any] | None:
+    state = self._backend.get(KOVA_PARAMS_KEY)
+    if state is None:
+      return None
+    if not isinstance(state, dict) or state.get("schemaVersion") != self._catalog["schemaVersion"]:
+      raise KovaParamsValidationError("stored KovaParams has an unsupported schemaVersion")
+    revision = state.get("revision")
+    values = state.get("values")
+    if isinstance(values, dict) and not RETIRED_KEYS.isdisjoint(values):
+      values = {key: value for key, value in _migrate_renamed(values).items() if key not in RETIRED_KEYS}
+      state = {**state, "values": values}
+    if type(revision) is not int or revision < 0 or not isinstance(values, dict) or not set(values).issubset(self._settings):
+      raise KovaParamsValidationError("stored KovaParams has an invalid revision or value set")
+    return deepcopy(state)
+
+  def _stored_retired_keys(self) -> bool:
+    state = self._backend.get(KOVA_PARAMS_KEY)
+    values = state.get("values") if isinstance(state, dict) else None
+    return isinstance(values, dict) and not RETIRED_KEYS.isdisjoint(values)
+
+  def initialize_storage(self) -> None:
+    """Persist numeric settings before the manager starts their consumers."""
+    with self._lock:
+      state = self._read_state()
+      changed = state is None or self._stored_retired_keys()
+      if state is None:
+        if isinstance(self._backend, ParamsKovaParamsBackend) and self._backend.has_saved_settings():
+          raise KovaParamsValidationError("stored KovaParams could not be decoded")
+        state = {"schemaVersion": self._catalog["schemaVersion"], "revision": 0, "values": {}}
+      values = state["values"]
+      for key, setting in self._settings.items():
+        value = values.get(key, setting["defaultValue"])
+        saved_camera = values.get(CAMERA_PROFILE_KEY)
+        if key == SPEED_BUMP_PROFILE_KEY and key not in values.keys() and type(saved_camera) is int:
+          # Speed bumps used to follow the camera profile: keep that until the driver changes it.
+          value = saved_camera
+        if key not in values and isinstance(self._backend, ParamsKovaParamsBackend):
+          legacy = self._backend.legacy_bool(key)
+          if legacy is not None:
+            value = legacy
+        if setting.get("control") == "switch" and type(value) is bool:
+          value = int(value)
+        elif key == BRIGHTNESS_MODE_KEY and type(value) is str:
+          value = _LEGACY_BRIGHTNESS_MODES.get(value, value)
+        _validate_value(setting, value)
+        if key not in values or type(values[key]) is not type(value):
+          values[key] = value
+          changed = True
+      if changed:
+        self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+
+  def _load_state(self) -> dict[str, Any]:
+    state = self._read_state()
+    if state is None:
+      return self._default_state()
+    for key, value in state["values"].items():
+      _validate_value(self._settings[key], value)
+    return {**state, "values": self._default_state()["values"] | state["values"]}
+
+  def values(self) -> dict[str, Any]:
+    with self._lock:
+      return self._load_state()["values"]
+
+  def catalog(self) -> dict[str, Any]:
+    """A copy of the whole definition this store checks against (also the settings with a storage of their own)."""
+    return deepcopy(self._catalog)
+
+  def document(self) -> dict[str, Any]:
+    with self._lock:
+      state = self._load_state()
+      document = deepcopy(self._catalog)
+      document["revision"] = state["revision"]
+      # a setting with its own storage is added by its owner (the gateway: openpilot longitudinal, automatic updates)
+      document["settings"] = kova_params_settings(document)
+      for setting in document["settings"]:
+        setting["value"] = state["values"][setting["key"]]
+        setting["applyStatus"] = setting["availability"]
+      return document
+
+  def update(self, key: str, value: Any, expected_revision: int, *, is_offroad: bool, is_parked: bool = False,
+             allowed_risks: frozenset[str] | None = None) -> dict[str, Any]:
+    if type(expected_revision) is not int or expected_revision < 0:
+      raise KovaParamsValidationError("expected_revision must be a non-negative integer")
+    self.check_update(key, value, is_offroad=is_offroad, is_parked=is_parked, allowed_risks=allowed_risks)
+
+    with self._lock:
+      state = self._load_state()
+      if state["revision"] != expected_revision:
+        raise KovaParamsRevisionConflict(f"revision conflict: expected {expected_revision}, current {state['revision']}")
+      state["values"][key] = value
+      state["revision"] += 1
+      self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      return self.document()
+
+  def check_update(self, key: str, value: Any, *, is_offroad: bool, is_parked: bool = False,
+                   allowed_risks: frozenset[str] | None = None) -> None:
+    """The checks of update() for one value, without saving (kova_settingsfix_1204: the settings import takes the same)."""
+    setting = self._settings.get(key)
+    if setting is None:
+      raise KovaParamsValidationError(f"unknown setting: {key}")
+    if setting["access"] != "readWrite" or (allowed_risks is not None and setting.get("risk") not in allowed_risks):
+      raise KovaParamsReadOnlyError(f"setting is read-only: {key}")
+    if setting.get("savePolicy") == "parked" and not is_parked:
+      raise KovaParamsApplyPolicyError(f"setting can only be saved when parked and disengaged: {key}")
+    # Offroad settings run from the next start but are saved in Park as well:
+    # many installs power the comma down with the ignition.
+    if setting.get("savePolicy") != "anytime" and setting["applyPolicy"] in ("offroad", "parked") and not (is_offroad or is_parked):
+      raise KovaParamsApplyPolicyError(f"setting can only be changed when parked or offroad: {key}")
+    _validate_value(setting, value)
+
+  def update_many(self, changes: dict[str, Any], expected_revision: int, *, is_offroad: bool, is_parked: bool = False,
+                  allowed_risks: frozenset[str] | None = None) -> dict[str, Any]:
+    """Several values at once (kova_settingsfix_1204, the settings import): every value checked as update() checks it,
+    then one write and one revision; nothing is written when any check fails."""
+    if type(expected_revision) is not int or expected_revision < 0:
+      raise KovaParamsValidationError("expected_revision must be a non-negative integer")
+    if not isinstance(changes, dict) or not changes:
+      raise KovaParamsValidationError("changes must be a non-empty object")
+    for key, value in changes.items():
+      self.check_update(key, value, is_offroad=is_offroad, is_parked=is_parked, allowed_risks=allowed_risks)
+    with self._lock:
+      state = self._load_state()
+      if state["revision"] != expected_revision:
+        raise KovaParamsRevisionConflict(f"revision conflict: expected {expected_revision}, current {state['revision']}")
+      state["values"].update(changes)
+      state["revision"] += 1
+      self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      return self.document()

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "about": "KOVA kova_modelname_1202: driving model names by sha256 (vehicle/model_names.py). Add a model only with evidence that ties this exact sha256 to the name: the commit that put the file in, whose Git LFS oid is this sha256. local-build = the onnx a local pkl is built from; egpu-release = the released big pkl itself.",
+  "models": [
+    {
+      "displayName": "Cheddar Model",
+      "modelId": "c8198a2a-674c-4c0b-af1d-e7c4bb28cbf8/40960/26ada517-d522-4c97-b358-c91c34bf40b1/16384",
+      "source": "local-build",
+      "file": "driving_supercombo.onnx",
+      "sha256": "350a47ea36e554fb71634c7361b2c2a2a3da07ecb211a4c6cff3d2c3013d1d82",
+      "size": 69671018,
+      "evidence": {
+        "kind": "upstream-commit",
+        "repository": "commaai/openpilot",
+        "commit": "b3ab22efe1be5d6c0ad46503f0985b26f8b7a36f",
+        "title": "Cheddar Model  (#39255)",
+        "url": "https://github.com/commaai/openpilot/commit/b3ab22efe1be5d6c0ad46503f0985b26f8b7a36f",
+        "pullRequest": "https://github.com/commaai/openpilot/pull/39255",
+        "lfsOid": "sha256:350a47ea36e554fb71634c7361b2c2a2a3da07ecb211a4c6cff3d2c3013d1d82",
+        "modelIdFrom": "onnx metadata_props model_checkpoint"
+      }
+    },
+    {
+      "displayName": "Fairy Tale Model",
+      "modelId": "f22e06e5-3b3f-48d2-a6b9-2f32dc20e707/56320/3f1a78e6-9a79-4d85-b796-1cd573bd5a3a/32768",
+      "source": "egpu-release",
+      "file": "big_driving_tinygrad.pkl",
+      "sha256": "e62c2ae933bd6d3e7a4b3c548a8b6b90ebf9aee7420bb9cbafbd2b2e1e9379bc",
+      "size": 764592225,
+      "evidence": {
+        "kind": "upstream-commit",
+        "repository": "commaai/openpilot",
+        "commit": "af90646a4a02a93ab48d34a3fc017a9414ac79b9",
+        "title": "Fairy Tale Model (#39415)",
+        "url": "https://github.com/commaai/openpilot/commit/af90646a4a02a93ab48d34a3fc017a9414ac79b9",
+        "pullRequest": "https://github.com/commaai/openpilot/pull/39415",
+        "lfsOid": "sha256:e62c2ae933bd6d3e7a4b3c548a8b6b90ebf9aee7420bb9cbafbd2b2e1e9379bc",
+        "modelIdFrom": "pkl metadata model_checkpoint"
+      }
+    }
+  ]
+}

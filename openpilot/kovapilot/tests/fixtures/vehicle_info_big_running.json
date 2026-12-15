@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "selectedVehicleName": "HYUNDAI_IONIQ_9",
+  "vehicleSource": "auto_fingerprint",
+  "supportedFeatures": [
+    {
+      "id": "steering.always_on",
+      "name": "항시 조향",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "steering.stock_hands_off_clear",
+      "name": "조향 중 순정 손 놓음 경고 끄기",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "steering.lane_centering",
+      "name": "차로 가운데 보정",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "steering.lane_centering_low",
+      "name": "저속 가운데 맞춤",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "steering.lane_change_mode",
+      "name": "차선 변경",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'차선 변경'의 '자동': 이 차는 지원 안 함(후측방 경고(BSM) 없음)",
+        "en": "'Automatic' of 'Lane change': not supported on this car (no blind-spot monitor)"
+      }
+    },
+    {
+      "id": "steering.lane_change_one_touch_hold",
+      "name": "자동 차선 변경 원터치 방향지시등 유지",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 후측방 경고(BSM) 지원, 방향지시등 켜기 지원, 운전자 깜빡이 0x1EA 유지 지원",
+      "guide": {
+        "ko": "'자동 차선 변경 원터치 방향지시등 유지': 이 차는 지원 안 함(후측방 경고(BSM) 없음, openpilot이 방향지시등을 켤 수 없는 차, 운전자 깜빡이를 이어 켤 수 없는 차(시동 때 카메라 신호 0x1EA 가 보인 현대·기아 CAN FD 각도 조향·카메라 SCC·주차 보조 SPAS 신호 차만))",
+        "en": "'One-touch turn signal hold for automatic lane change': not supported on this car (no blind-spot monitor, openpilot cannot turn on the turn signal on this car, the driver's turn signal cannot be kept on this car (only Hyundai/Kia CAN FD angle steering with camera SCC and the parking assist SPAS frames whose camera frame 0x1EA showed at the start))"
+      }
+    },
+    {
+      "id": "steering.auto_blinker",
+      "name": "자동 방향지시등",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 방향지시등 켜기 지원",
+      "guide": {
+        "ko": "'자동 방향지시등': 이 차는 지원 안 함(openpilot이 방향지시등을 켤 수 없는 차)",
+        "en": "'Automatic turn signal': not supported on this car (openpilot cannot turn on the turn signal on this car)"
+      }
+    },
+    {
+      "id": "engagement.auto_cruise",
+      "name": "자동 크루즈",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "engagement.lane_departure_haptic",
+      "name": "차선 이탈 진동",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 차선 이탈 진동 지원",
+      "guide": {
+        "ko": "'차선 이탈 진동': 이 차는 지원 안 함(핸들 진동을 낼 수 없는 차(현대·기아 CAN FD 각도 조향 + 카메라 0x162 차만))",
+        "en": "'Lane departure vibration': not supported on this car (the steering wheel cannot be vibrated on this car (Hyundai/Kia CAN FD angle steering with the camera frame 0x162 only))"
+      }
+    },
+    {
+      "id": "navigation.speed_camera_profile",
+      "name": "카메라 감속 프로필",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'카메라 감속 프로필' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Speed camera profile': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "navigation.mobile_camera_slowdown",
+      "name": "이동식 카메라 감속",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'이동식 카메라 감속' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Mobile camera slowdown': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "navigation.road_speed_limit_lower",
+      "name": "도로 제한 속도 동기화",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'도로 제한 속도 동기화' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Road speed limit sync': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "navigation.speed_bump_profile",
+      "name": "과속방지턱 감속 프로필",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'과속방지턱 감속 프로필' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Speed bump profile': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "display.onroad_screen_mode",
+      "name": "주행 중 화면",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "display.onroad_brightness_mode",
+      "name": "주행 중 화면 밝기",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "display.onroad_brightness_fixed",
+      "name": "화면 밝기",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "cruise.accelerator_sync",
+      "name": "크루즈 악셀 동기화",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'크루즈 악셀 동기화' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Cruise speed sync on accelerator release': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "cruise.curve_slowdown",
+      "name": "커브 감속",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'커브 감속' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Curve slowdown': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "cruise.nav_turn_slowdown",
+      "name": "내비 회전 감속",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'내비 회전 감속' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Navigation turn slowdown': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
+      "id": "cruise.lane_change_speed",
+      "name": "차선 변경 속도 맞추기",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 레이더 자료",
+      "guide": {
+        "ko": "'차선 변경 속도 맞추기': 이 차는 지원 안 함(레이더 자료가 없는 차)",
+        "en": "'Lane change speed matching': not supported on this car (no radar data on this car)"
+      }
+    },
+    {
+      "id": "labs.enabled",
+      "name": "실험실 기능",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "cruise.accelerator_sync_stock_shadow",
+      "name": "순정 ACC 동기화 진단",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'순정 ACC 동기화 진단' 설정이 보이려면: ① '실험실 기능' 설정을 '켬' 값으로 하기",
+        "en": "To show 'Stock ACC sync diagnostics': 1. set 'Labs features' to 'On'"
+      }
+    },
+    {
+      "id": "steering.lane_change_one_touch_tap_off",
+      "name": "원터치 다시 누르면 방향지시등 끄기",
+      "state": "unsupported",
+      "reason": "이 차에 없음: 후측방 경고(BSM) 지원, 방향지시등 켜기 지원, 운전자 깜빡이 0x1EA 유지 지원",
+      "guide": {
+        "ko": "'원터치 다시 누르면 방향지시등 끄기': 이 차는 지원 안 함(후측방 경고(BSM) 없음, openpilot이 방향지시등을 켤 수 없는 차, 운전자 깜빡이를 이어 켤 수 없는 차(시동 때 카메라 신호 0x1EA 가 보인 현대·기아 CAN FD 각도 조향·카메라 SCC·주차 보조 SPAS 신호 차만))",
+        "en": "'A one-touch again turns the turn signal off': not supported on this car (no blind-spot monitor, openpilot cannot turn on the turn signal on this car, the driver's turn signal cannot be kept on this car (only Hyundai/Kia CAN FD angle steering with camera SCC and the parking assist SPAS frames whose camera frame 0x1EA showed at the start))"
+      }
+    },
+    {
+      "id": "power.auto_power_off_minutes",
+      "name": "자동 전원 끄기",
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    },
+    {
+      "id": "cruise.openpilot_longitudinal",
+      "name": null,
+      "state": "supported",
+      "reason": null,
+      "guide": null
+    }
+  ],
+  "models": {
+    "running": "big",
+    "modelV2Fresh": true,
+    "local": {
+      "name": "driving_tinygrad.pkl@1b174e480cf1",
+      "state": "loaded",
+      "displayName": "KOVA test local model",
+      "nameStatus": "verified",
+      "provenance": {
+        "file": "driving_tinygrad.pkl",
+        "sha256": "1b174e480cf176ade4f207ed3030d520a923b945e0bd7d6c1eed66c0896b53c9",
+        "source": "local-build",
+        "sourceFile": "driving_supercombo.onnx",
+        "sourceSha256": "9929d7d059d8125b0b2c6352b357a4a6f63acdb8acae8067f522dee5289911c6",
+        "modelId": "test-local/1",
+        "evidence": {
+          "kind": "test",
+          "repository": "kovapilot/tests",
+          "commit": "0000000000000000000000000000000000000000",
+          "title": "test model",
+          "url": "https://example.invalid/test-model"
+        }
+      }
+    },
+    "big": {
+      "name": "big_driving_tinygrad.pkl@c78979e64873",
+      "state": "running",
+      "displayName": "KOVA test big model",
+      "nameStatus": "verified",
+      "provenance": {
+        "file": "big_driving_tinygrad.pkl",
+        "sha256": "c78979e6487311973ae55060180cb05067f9bbc58db503e7bbbfa1fa73d6aa22",
+        "source": "egpu-release",
+        "sourceFile": null,
+        "sourceSha256": null,
+        "modelId": "test-big/1",
+        "evidence": {
+          "kind": "test",
+          "repository": "kovapilot/tests",
+          "commit": "0000000000000000000000000000000000000000",
+          "title": "test model",
+          "url": "https://example.invalid/test-model"
+        }
+      }
+    },
+    "displayName": "KOVA test big model",
+    "nameStatus": "verified"
+  }
+}
