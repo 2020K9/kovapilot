@@ -24,7 +24,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import set_core_affinity
 from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.bridges.camera_runtime import (CAMERA_BATCH_LIMIT, CAMERA_EVENT_SERVICE, CAMERA_KIND, ROAD_LIMIT_KIND,
-                                                      LiveProfiles, ProvidedProfiles, read_profiles)
+                                                      LiveProfiles, ProvidedProfiles, read_profile, read_profiles)
+from openpilot.kovapilot.config.kova_params import MOBILE_CAMERA_KEY  # KOVA kova_mobilecam_1215
 from openpilot.kovapilot.config.kova_params_cache import param_stamp
 from openpilot.kovapilot.longitudinal.stock_plan import decel_targets  # KOVA kova_tesladecelimpl_1211: 감속 목표는 콤마 종방향 차 전부(테슬라 포함)
 from openpilot.kovapilot.navigation.kova_navi_udp import (APP_TIMEOUT_NS, DISCOVERY_PORT, NAVI_PORT, MAX_PACKET_BYTES,
@@ -260,6 +261,13 @@ class NavCamera:
     if isinstance(self.v2, GatedV2Receiver):
       with self.v2.lock:
         self.v2.blocked = blocked
+
+  def set_mobile_camera(self, on: bool) -> None:
+    """KOVA kova_mobilecam_1215 (janpoo 12/15 08:48:34 '2. A'): the app's mobile cameras as fixed ones (on) or not, from its next
+    report (UDP 7706 and v2). One followed when it is turned off is no longer reported: farther than LOST_HOLD_M it is cleared,
+    nearer it is followed until passed (EventTracker, as any camera the app stops reporting).
+    KOVA: 다음 앱 보고부터 — 끄면 쫓던 이동식은 '보고 끊김'(50 m 밖 바로 풀림·안이면 지날 때까지, 새 규칙 0)."""
+    self.app.mobile_camera = self.v2.mobile_camera = bool(on)
 
   def step(self, now_ns: int) -> list[dict]:
     snapshot = self.snapshot = self.v2.snapshot(now_ns)
@@ -546,6 +554,37 @@ def provide_inputs(nav: NavCamera, provided: dict[str, int]) -> int:
   return max(provided.values(), default=0)
 
 
+def read_mobile_camera(params) -> bool:
+  """KOVA kova_mobilecam_1215: the mobile camera slowdown saved on (1); off when unreadable. KOVA: 저장값 1 = 켬, 못 읽으면 끔."""
+  return read_profile(params, MOBILE_CAMERA_KEY) == 1
+
+
+class MobileCamera:
+  """KOVA kova_mobilecam_1215 (janpoo 12/15 08:48:34 '2. A'): the mobile camera slowdown, read at the start and again only when
+  LiveProfiles read the saved settings again (their file changed) - no timer, thread or stat of its own. Off without LiveProfiles
+  (no openpilot longitudinal: decel_targets). KOVA: 시작 때 읽고, 저장 파일이 바뀌어 프로필을 다시 읽을 때만 다시."""
+
+  def __init__(self, params, live: LiveProfiles | None):
+    self.params, self.live = params, live
+    self.reads = self._live_reads()
+    self.on = live is not None and read_mobile_camera(params)
+
+  def _live_reads(self) -> int:
+    return getattr(self.live, "reads", 0)  # LiveProfiles.reads (a stand-in without it never reads again)
+
+  def poll(self) -> bool | None:
+    """The switch when it changed since the last value, None otherwise."""
+    reads = self._live_reads()
+    if self.live is None or reads == self.reads:
+      return None
+    self.reads = reads
+    on = read_mobile_camera(self.params)
+    if on == self.on:
+      return None
+    self.on = on
+    return on
+
+
 def main():
   set_core_affinity([NAVCAMD_CORE])
   from openpilot.kovapilot.gateway.wifi import WIFI_INTERFACE
@@ -571,6 +610,7 @@ def main():
   # back up are finished, camera_runtime.profile_switches), then they stop
   live_profiles = LiveProfiles(params, profiles) if decel_targets(CP) else None
   provided = ProvidedProfiles(profiles, start) if live_profiles is not None else None
+  mobile = MobileCamera(params, live_profiles)  # KOVA kova_mobilecam_1215
 
   # The stock navigation CAN gives camera warnings and the road limit, no speed bumps. It is read on every drive
   # for kovaNavigation.vehicleNaviValid and selectedRoadLimitKph; its camera events only with a speed camera or road speed
@@ -580,6 +620,7 @@ def main():
                   vehicle_cameras=vehicle_cameras)
   version = params.get("Version") or ""
   version = version.decode("utf-8", "replace") if isinstance(version, bytes) else str(version)
+  nav.set_mobile_camera(mobile.on)  # KOVA kova_mobilecam_1215
   sm = messaging.SubMaster(["carState", "selfdriveState"])
   can_sock = messaging.sub_sock("can") if nav.signal is not None else None
   pm = messaging.PubMaster([CAMERA_EVENT_SERVICE, NAVIGATION_SERVICE])
@@ -593,7 +634,8 @@ def main():
   server.start()
   link = NmirrorLink()  # KOVA kova_nmirrorimpl_1215: UDP 3843, read in this loop (no thread)
   next_step_ns = next_navigation_ns = 0
-  cloudlog.info("navcamd: profiles %s, vehicle signal %s, vehicle cameras %s", profiles, nav.signal, vehicle_cameras)
+  cloudlog.info("navcamd: profiles %s, vehicle signal %s, vehicle cameras %s, mobile cameras %s", profiles, nav.signal,
+                vehicle_cameras, mobile.on)
 
   while True:
     sm.update(0)
@@ -607,6 +649,9 @@ def main():
     if live_profiles is not None and (changed := live_profiles.poll(now_ns)) is not None:
       profile = provide_inputs(nav, provided.saved_changed(changed))
       cloudlog.info("navcamd: profiles %s while driving", changed)
+    if (on := mobile.poll()) is not None:  # KOVA kova_mobilecam_1215: 주행 중 바로(다음 앱 보고부터)
+      nav.set_mobile_camera(on)
+      cloudlog.info("navcamd: mobile cameras %s while driving", on)
     network.refresh(now_ns)
     for data, address in network.receive():
       nav.receive(data, address, now_ns, network.interface.network if network.interface is not None else None)

@@ -23,6 +23,10 @@ _LEGACY_BRIGHTNESS_MODES = {
 CURVE_SLOWDOWN_KEY = "cruise.curve_slowdown"
 NAV_TURN_SLOWDOWN_KEY = "cruise.nav_turn_slowdown"
 CAMERA_PROFILE_KEY = "navigation.speed_camera_profile"
+# KOVA kova_mobilecam_1215 (janpoo 12/15 07:46:12 'A', 08:48:34 '2. A', 09:31:09 '추천대로햐'): the app's mobile speed cameras
+# (TMAP type 7) slowed for like the fixed ones by the camera profile (navcamd, kova_navi_udp.mobile_as_camera), off by default.
+# KOVA: 이동식 카메라 감속 칸(기본 끔) — 켜면 앱의 이동식(7)도 고정식처럼.
+MOBILE_CAMERA_KEY = "navigation.mobile_camera_slowdown"
 # KOVA kova_paramstree_1208 (janpoo 12/08 13:01:07, 13:33:17 3-2 A, 3-3 A): retired - the road limit slowdown of the sync 2 follows
 # the driving personality (personality_weights.ROAD_LIMIT_PROFILE); the key stays for RETIRED_KEYS (a saved value is not read).
 # KOVA: 은퇴 — 동기화 2 의 도로 제한 감속은 주행 성향 칸을 따름. 저장값은 안 읽고 다음 쓰기에서 지움.

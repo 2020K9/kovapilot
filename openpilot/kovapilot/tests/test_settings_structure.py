@@ -43,6 +43,7 @@ KEY_TEXT = {
   "engagement.lane_departure_haptic": {"openpilot/kovapilot/gateway/apply_states.py",
                                        "openpilot/kovapilot/lateral/lane_departure_haptic.py"},
   "navigation.speed_camera_profile": {"openpilot/kovapilot/config/kova_params.py", "openpilot/kovapilot/navigation/camera_profile.py"},
+  "navigation.mobile_camera_slowdown": {"openpilot/kovapilot/config/kova_params.py"},  # KOVA kova_mobilecam_1215: the new key
   "navigation.road_speed_limit_lower": {"openpilot/kovapilot/config/kova_params.py"},  # KOVA kova_limitlower_1208: the new key
   "navigation.road_speed_limit_profile": {"openpilot/kovapilot/config/kova_params.py"},
   "navigation.speed_bump_profile": {"openpilot/kovapilot/config/kova_params.py"},
@@ -101,7 +102,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # kova_ldwvib_1209: + engagement.lane_departure_haptic (25); kova_frontcell_1209: - steering.lane_camera_nav_edge (24)
   # kova_adrvhold2_1209: + steering.lane_change_one_touch_tap_off and steering.driver_blinker_adrv_hold (26)
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - steering.driver_blinker_adrv_hold (25)
-  assert len(KEYS) == len(set(KEYS)) == 25
+  # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26)
+  assert len(KEYS) == len(set(KEYS)) == 26
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -154,6 +156,7 @@ def _readers():
   from openpilot.kovapilot.vehicle.always_lateral import read_always_on_steering
   from openpilot.kovapilot.vehicle.stock_hda_road import read_stock_hands_off_clear
   from openpilot.kovapilot.lateral.lane_departure_haptic import read_lane_departure_haptic  # kova_ldwvib_1209
+  from openpilot.kovapilot.navigation.navcamd import read_mobile_camera  # kova_mobilecam_1215
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -185,6 +188,7 @@ def _readers():
     "engagement.auto_cruise": read_auto_cruise,
     "navigation.speed_camera_profile": lambda p: camera_runtime.read_profile(p, "navigation.speed_camera_profile"),
     "navigation.speed_bump_profile": lambda p: camera_runtime.read_profile(p, "navigation.speed_bump_profile"),
+    "navigation.mobile_camera_slowdown": read_mobile_camera,  # kova_mobilecam_1215
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,
@@ -322,7 +326,8 @@ def test_t6_hidden_exactly_when_a_condition_does_not_hold():
   longitudinal = shown["cruise.openpilot_longitudinal"]
   brings = [s["key"] for s in SETTINGS if any(d.get("condition") == sc.LONGITUDINAL for d in s.get("dependencies", ()))]
   # kova_paramstree_1208: the road speed limit profile retired; kova_paramstree2_1208: the stock MAIN/LFA sync and HDA road class
-  assert longitudinal["dependents"] == brings and len(brings) == 7
+  # KOVA kova_mobilecam_1215: + the mobile camera slowdown (8)
+  assert longitudinal["dependents"] == brings and len(brings) == 8
   assert all(shown[key]["parent"] is None for key in brings if not any("condition" not in d for d in BY_KEY[key]["dependencies"]))
 
 

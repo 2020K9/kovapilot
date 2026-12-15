@@ -59,8 +59,10 @@ TREE = {
                ("steering.stock_hands_off_clear", 140, None, None)],  # kova_paramstree2_1208: last (the tree 140)
   "cruise": [("cruise.accelerator_sync", 100, None, None),
              ("navigation.speed_camera_profile", 120, "navigation.speed_limits", None),
-             ("navigation.road_speed_limit_lower", 121, "navigation.speed_limits", None),  # KOVA kova_limitlower_1208: the new key
-             ("navigation.speed_bump_profile", 122, "navigation.speed_limits", None),
+             # KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09): the new switch right under the camera profile, the two after it one on
+             ("navigation.mobile_camera_slowdown", 121, "navigation.speed_limits", None),
+             ("navigation.road_speed_limit_lower", 122, "navigation.speed_limits", None),  # KOVA kova_limitlower_1208: the new key
+             ("navigation.speed_bump_profile", 123, "navigation.speed_limits", None),
              ("cruise.curve_slowdown", 150, "cruise.curve_slowdowns", None), ("cruise.nav_turn_slowdown", 152, "cruise.curve_slowdowns", None)],
   "display": [("display.onroad_screen_mode", 90, None, None), ("display.onroad_brightness_mode", 100, None, None),
               ("display.onroad_brightness_fixed", 110, None, None)],
@@ -97,7 +99,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # kova_frontcell_1209: - steering.lane_camera_nav_edge (24). KOVA kova_frontcell_1209: 차선 카메라 설정 은퇴로 24.
   # kova_adrvhold2_1209: + the two labs switches (26). KOVA kova_adrvhold2_1209: 실험실 스위치 둘 더해 26.
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - the labs 0x1EA switch (25)
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 25
+  # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26). KOVA: 이동식 카메라 감속 새 설정 하나 더해 26.
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 26
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

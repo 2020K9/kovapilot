@@ -89,6 +89,16 @@
       }
     },
     {
+      "id": "navigation.mobile_camera_slowdown",
+      "name": "이동식 카메라 감속",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'이동식 카메라 감속' 설정이 보이려면: ① 'openpilot 종방향 제어'를 켜고(P에서 정차) 다시 시동하기",
+        "en": "To show 'Mobile camera slowdown': 1. turn on 'openpilot longitudinal control' (stopped in Park) and start the car again"
+      }
+    },
+    {
       "id": "navigation.road_speed_limit_lower",
       "name": "도로 제한 속도 동기화",
       "state": "supported",

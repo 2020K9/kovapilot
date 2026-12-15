@@ -25,7 +25,12 @@ SDI_TIMEOUT_NS = 10_000_000_000
 # carrot defaults (common/params_keys.h): AutoNaviSpeedCtrlMode 2 includes
 # speed bumps and excludes mobile cameras, AutoNaviSpeedBumpSpeed 35,
 # AutoNaviSpeedBumpEndDistance 200 (cm), AutoNaviRearCameraHoldDistance 100.
+# KOVA kova_mobilecam_1215: the mobile cameras (MOBILE_CAMERA_TYPE) too, as fixed ones, with the mobile camera slowdown on.
 CAMERA_TYPES = frozenset((0, 1, 2, 3, 8))
+# KOVA kova_mobilecam_1215 (janpoo 12/15 07:46:12 'A', 08:48:34 '2. A'): the mobile camera (TMAP type 7, left out by carrot's mode 2)
+# is taken as a fixed one (mobile_as_camera) only while the mobile camera slowdown is on (navcamd reads it; off by default).
+# KOVA: 이동식(7)은 '이동식 카메라 감속' 칸 켬일 때만 고정식처럼(기본 끔 = 지금처럼 버림).
+MOBILE_CAMERA_TYPE = 7
 REAR_CAMERA_TYPES = frozenset((75, 76))
 SECTION_TYPE = 4
 SECTION_BLOCK_TYPES = frozenset((2, 3))
@@ -125,8 +130,9 @@ class Packet:
   speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: nPosSpeed (app_speed)
 
 
-def parse_packet(data: bytes) -> Packet | None:
-  """Parse one app datagram. None: not a valid carrot JSON object (dropped)."""
+def parse_packet(data: bytes, mobile_camera: bool = False) -> Packet | None:
+  """Parse one app datagram. None: not a valid carrot JSON object (dropped). mobile_camera: the mobile camera slowdown on
+  (KOVA kova_mobilecam_1215, mobile_as_camera)."""
   if not isinstance(data, (bytes, bytearray)) or not 0 < len(data) <= MAX_PACKET_BYTES:
     return None
   try:
@@ -143,7 +149,16 @@ def parse_packet(data: bytes) -> Packet | None:
     values = {key: SDI_DEFAULTS[key] if document.get(key) is None else _integer(document[key]) for key in SDI_FIELDS}
   except (ValueError, OverflowError):
     return None
+  if mobile_camera:
+    values = mobile_as_camera(values)  # KOVA kova_mobilecam_1215
   return Packet(True, tuple(select_items(values)), app_section(values), app_speed(document.get("nPosSpeed")))
+
+
+def mobile_as_camera(values: dict[str, int]) -> dict[str, int]:
+  """KOVA kova_mobilecam_1215: the SDI fields with a mobile camera (MOBILE_CAMERA_TYPE) as a fixed one (type 0), so select_items
+  and app_section take it exactly as the fixed cameras (the same camera item, its section blocks 2 and 3 a section); any other
+  type as it is. KOVA: 이동식 7 을 고정식 0 으로(같은 항목·같은 끝, 구간 블록이면 구간)."""
+  return {**values, "nSdiType": 0} if values["nSdiType"] == MOBILE_CAMERA_TYPE else values
 
 
 def _item(kind: str, speed_kph: float, distance_m: int, max_distance_m: int = MAX_DISTANCE_M) -> SdiItem | None:
@@ -156,7 +171,9 @@ def select_items(values: dict[str, int]) -> list[SdiItem]:
   """carrot_serv._update_sdi with carrot's default AutoNaviSpeedCtrlMode 2.
 
   carrot can follow one item; both the primary camera and a secondary speed
-  bump are returned here and the planner keeps the lower cap."""
+  bump are returned here and the planner keeps the lower cap. A mobile camera
+  (type 7) comes here only as a fixed one, with the mobile camera slowdown on
+  (mobile_as_camera, KOVA kova_mobilecam_1215)."""
   items = []
   sdi_type, limit = values["nSdiType"], values["nSdiSpeedLimit"]
   if limit > 0 and (sdi_type in CAMERA_TYPES or sdi_type in REAR_CAMERA_TYPES or sdi_type == SECTION_TYPE):
@@ -327,13 +344,14 @@ class KovaNaviApp:
   remote: tuple[str, int] | None = None
   section: AppSection | None = None  # KOVA kova_sectionavgimpl_1213: the section of the last SDI packet (app_section)
   speed_kph: float | None = None  # KOVA kova_limitexactimpl_1214: the last packet's nPosSpeed (app_speed), recorded only
+  mobile_camera: bool = False  # KOVA kova_mobilecam_1215: the mobile camera slowdown on (navcamd), from the next packet
 
   def receive(self, data: bytes, address: tuple[str, int], now_ns: int, odo_m: float,
               network: ipaddress.IPv4Network | None, observe: bool = True) -> str:
     """observe=False: the WebSocket v2 app reports the cameras, this packet only keeps the app connected."""
     if not lan_peer(address[0], network):
       return "rejected_address"
-    packet = parse_packet(data)
+    packet = parse_packet(data, self.mobile_camera)
     if packet is None:
       return "rejected_packet"
     self.last_packet_ns, self.remote, self.speed_kph = now_ns, address, packet.speed_kph

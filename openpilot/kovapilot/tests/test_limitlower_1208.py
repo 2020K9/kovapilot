@@ -372,7 +372,8 @@ def test_the_definition_is_an_off_on_switch():
   assert sync["readers"] == ["openpilot.kovapilot.bridges.road_limit_sync", "openpilot.kovapilot.bridges.camera_runtime"]
   # KOVA kova_teslanavlimitimpl_1211 (janpoo 09:13:08 '4.응'): also a Tesla with openpilot longitudinal (was openpilotCruiseSpeedOwner). KOVA: 테슬라도
   assert [d["condition"] for d in sync["dependencies"]] == ["openpilotLongitudinalApplied", "roadLimitSyncCapable"]
-  assert (sync["groupId"], sync["bundleId"], sync["order"]) == ("cruise", "navigation.speed_limits", 121)
+  # KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09): one place on, after the mobile camera slowdown (121)
+  assert (sync["groupId"], sync["bundleId"], sync["order"]) == ("cruise", "navigation.speed_limits", 122)
   assert (sync["risk"], sync["applyPolicy"], sync["savePolicy"], sync["access"]) == ("control", "immediate", "anytime", "readWrite")
   ko, en = sync["description"]["ko"], sync["description"]["en"]
   # KOVA kova_teslanavlimitimpl_1211 (janpoo 09:13:08 '4.응'): the new text (was 1.2 m/s², levels 0.8/0.55/0.35, no raise). KOVA: 새 설명 글

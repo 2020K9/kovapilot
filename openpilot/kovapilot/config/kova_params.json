@@ -485,6 +485,33 @@
       "availability": "available"
     },
     {
+      "key": "navigation.mobile_camera_slowdown",
+      "statusTitle": {"ko": "이동식 카메라 감속", "en": "Mobile camera slowdown"},
+      "offValue": 0,
+      "readers": ["openpilot.kovapilot.navigation.navcamd"],
+      "dependencies": [
+        {"condition": "openpilotLongitudinalApplied", "setting": "cruise.openpilot_longitudinal", "title": {"ko": "openpilot 종방향 제어", "en": "Openpilot longitudinal control"}}
+      ],
+      "groupId": "cruise",
+      "bundleId": "navigation.speed_limits",
+      "order": 121,
+      "type": "enum",
+      "control": "switch",
+      "options": [0, 1],
+      "optionTitles": {"0": {"ko": "끔", "en": "Off"}, "1": {"ko": "켬", "en": "On"}},
+      "defaultValue": 0,
+      "title": {"ko": "이동식 카메라 감속", "en": "Mobile camera slowdown"},
+      "description": {
+        "ko": "켜면 연결된 내비 앱(TMAP)이 알려 주는 이동식 카메라에서도 고정식 카메라처럼 카메라 감속 프로필대로 줄입니다. 카메라 감속 프로필이 사용 안 함이면 켜도 줄이지 않습니다. 앱(TMAP) 안내만 해당되고, 순정 내비 경고는 카메라 종류를 몰라 이 칸과 상관없습니다. 주행 중에도 바로 적용됩니다(다음 앱 안내부터, 끌 때 50 m 안에 있는 이동식 카메라는 지날 때까지 줄임).",
+        "en": "When on, mobile speed cameras the connected navigation app (TMAP) reports are slowed for like fixed cameras, by the speed camera profile. With the speed camera profile off it does not slow down. Only the app's guidance: the stock navigation warning does not tell the camera type and is not affected. Applies at once, also while driving (from the app's next report; a mobile camera within 50 m when it is turned off is still slowed for until passed)."
+      },
+      "access": "readWrite",
+      "risk": "control",
+      "applyPolicy": "immediate",
+      "savePolicy": "anytime",
+      "availability": "available"
+    },
+    {
       "key": "navigation.road_speed_limit_lower",
       "statusTitle": {"ko": "제한 속도 동기화", "en": "Speed limit sync"},
       "offValue": 0,
@@ -495,7 +522,7 @@
       ],
       "groupId": "cruise",
       "bundleId": "navigation.speed_limits",
-      "order": 121,
+      "order": 122,
       "type": "enum",
       "control": "switch",
       "options": [0, 1],
@@ -522,7 +549,7 @@
       ],
       "groupId": "cruise",
       "bundleId": "navigation.speed_limits",
-      "order": 122,
+      "order": 123,
       "type": "enum",
       "options": [0, 1, 2, 3],
       "optionTitles": {

@@ -124,7 +124,8 @@ def _by_key(catalog):
 
 
 # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): undo_road_limit_sync: also undo this change (for the hash). KOVA: 해시 볼 때 되돌림
-def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False):  # KOVA kova_teslasettingsimpl_1212: + undo_tesla_text
+def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False,  # KOVA kova_teslasettingsimpl_1212: + undo_tesla_text
+                undo_mobile_camera=False):  # KOVA kova_mobilecam_1215: + undo_mobile_camera
   """The 4b091e360 catalog: today's with the hold back in its place (order 121, the automatic turn signal 2 before the lane change 2)
   and its old title (also in the labs switch's dependency on it); OLD_CATALOG_SHA256 holds it to those bytes."""
   old = deepcopy(RAW)
@@ -148,6 +149,11 @@ def old_catalog(undo_road_limit_sync=False, undo_tesla_text=False):  # KOVA kova
       for lang, (old_text, new_text) in texts.items():
         assert by_key[key]["description"][lang].count(new_text) == 1, (key, lang)
         by_key[key]["description"][lang] = by_key[key]["description"][lang].replace(new_text, old_text)
+  # KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09): also undo the new mobile camera slowdown and the two orders it moved (for the
+  # hash). KOVA: 새 칸과 한 칸씩 밀린 순서 둘도 되돌림
+  if undo_mobile_camera:
+    old["settings"] = [setting for setting in old["settings"] if setting["key"] != "navigation.mobile_camera_slowdown"]
+    by_key["navigation.road_speed_limit_lower"]["order"], by_key["navigation.speed_bump_profile"]["order"] = 121, 122
   return old
 
 
@@ -158,7 +164,8 @@ SUBSET = (LANE, SPEED, BLINKER, HOLD, LABS, TAP)  # what the hold and the labs s
 def test_0_the_old_catalog_is_4b091e360():
   # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): the same 4b091e360 hash with the road limit sync change undone too. KOVA: 같은 해시
   # KOVA kova_teslasettingsimpl_1212: and the Tesla description lines undone. KOVA: 테슬라 설명 줄도 되돌려 같은 해시
-  assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True)) == OLD_CATALOG_SHA256
+  # KOVA kova_mobilecam_1215: and the mobile camera slowdown undone. KOVA: 이동식 카메라 감속도 되돌려 같은 해시
+  assert _sha(old_catalog(undo_road_limit_sync=True, undo_tesla_text=True, undo_mobile_camera=True)) == OLD_CATALOG_SHA256
   assert _sha(RAW) != OLD_CATALOG_SHA256
   assert RAW == CATALOG  # the bundled catalog is the file as it is
 

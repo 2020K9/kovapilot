@@ -340,7 +340,17 @@ JUDGE_CARS = {"tesla_hw45": lambda: hw45_CP(False), "tesla_hw45_long": lambda: h
               "tesla_gen1_my": lambda: get_params(CAR.TESLA_MODEL_Y, gen1_fingerprint())}
 
 
+# KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09 '추천대로햐'): the new mobile camera slowdown left out (its row and its name in the
+# longitudinal switch's dependents), so every other setting is held to the same base hash. KOVA: 새 칸 빼고 해시(옛 해시 그대로).
+NEW_1215 = "navigation.mobile_camera_slowdown"
+
+
+def _without_new_1215(judged):
+  return {saved: (states, {key: {**item, "dependents": [d for d in item["dependents"] if d != NEW_1215]} for key, item in result.items()
+                           if key != NEW_1215}) for saved, (states, result) in judged.items()}
+
+
 @pytest.mark.parametrize("car", sorted(JUDGE_CARS))
 def test_what_kovalink_shows_is_as_the_base(car):
-  got = hashlib.sha256(json.dumps(judge(JUDGE_CARS[car]()), sort_keys=True, default=str).encode()).hexdigest()[:16]
+  got = hashlib.sha256(json.dumps(_without_new_1215(judge(JUDGE_CARS[car]())), sort_keys=True, default=str).encode()).hexdigest()[:16]
   assert got == BASE_JUDGE[car]

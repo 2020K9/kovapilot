@@ -17,7 +17,7 @@ from openpilot.kovapilot.bridges.camera_runtime import (BUMP_KIND, CAMERA_EVENT_
                                                       ROAD_LIMIT_SOURCE, CameraRuntime, camera_event_kind, read_profiles)
 from openpilot.kovapilot.bridges.nav_turn_runtime import NavTurnRuntime
 from openpilot.kovapilot.config.curve_slowdown_settings import CurveSlowdownPreference, read_curve_slowdown
-from openpilot.kovapilot.config.kova_params import (CAMERA_PROFILE_KEY, CURVE_SLOWDOWN_KEY, KOVA_PARAMS_KEY, NAV_TURN_SLOWDOWN_KEY,
+from openpilot.kovapilot.config.kova_params import (CAMERA_PROFILE_KEY, CURVE_SLOWDOWN_KEY, KOVA_PARAMS_KEY, MOBILE_CAMERA_KEY, NAV_TURN_SLOWDOWN_KEY,
                                                   ROAD_LIMIT_PROFILE_KEY, ROAD_LIMIT_SYNC_KEY, SPEED_BUMP_PROFILE_KEY, KovaParamsStore,
                                                   KovaParamsValidationError, load_bundled_catalog, validate_catalog)
 from openpilot.kovapilot.gateway.app import create_app
@@ -92,7 +92,8 @@ def test_bundles_draw_each_family_as_one_item():
   assert members == {
     # kova_limitsync_1203: the road speed limit sync sits next to the road speed limit profile; kova_settingsfix_1204: the
     # profile after its parent, the sync; kova_paramstree_1208: the profile retired, the sync between the camera and the bump
-    "navigation.speed_limits": [CAMERA_PROFILE_KEY, ROAD_LIMIT_SYNC_KEY, SPEED_BUMP_PROFILE_KEY],
+    # KOVA kova_mobilecam_1215 (janpoo 12/15 09:31:09): the mobile camera slowdown right after the camera profile
+    "navigation.speed_limits": [CAMERA_PROFILE_KEY, MOBILE_CAMERA_KEY, ROAD_LIMIT_SYNC_KEY, SPEED_BUMP_PROFILE_KEY],
     "cruise.curve_slowdowns": [CURVE_SLOWDOWN_KEY, NAV_TURN_SLOWDOWN_KEY],
   }
   assert bundles["navigation.speed_limits"]["title"]["ko"] == "내비 속도 제한"

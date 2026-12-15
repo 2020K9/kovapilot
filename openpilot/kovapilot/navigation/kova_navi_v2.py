@@ -15,7 +15,8 @@ import math
 import secrets
 import threading
 
-from openpilot.kovapilot.navigation.kova_navi_udp import SDI_DEFAULTS, AppSection, SdiItem, _integer, app_section, app_speed, select_items
+from openpilot.kovapilot.navigation.kova_navi_udp import (SDI_DEFAULTS, AppSection, SdiItem, _integer, app_section, app_speed,
+                                                         mobile_as_camera, select_items)
 
 
 PORT = 7714
@@ -345,6 +346,7 @@ class V2Receiver:
   road_category: int = DEFAULT_ROAD_CATEGORY
   last_received_ns: int | None = None
   last_error: str = ""
+  mobile_camera: bool = False  # KOVA kova_mobilecam_1215: the mobile camera slowdown on (navcamd), from the next snapshot
 
   def negotiate(self, owner, requirements: dict, app_version: str, peer: str) -> dict:
     """The manifest; ValueError for an invalid offer, LookupError while another phone owns the session."""
@@ -474,6 +476,8 @@ class V2Receiver:
       signal_m = point_distance(signal.value) if signal is not None and signal.present else None
       crossroad_m = point_distance(crossroad.value) if crossroad is not None and crossroad.present else None
       values = sdi_values(speed_value, self.road_category, off_route)
+      if self.mobile_camera:
+        values = mobile_as_camera(values)  # KOVA kova_mobilecam_1215: 이동식 = 고정식(칸 켬)
       return Snapshot(
         connected=True, app_version=self.app_version, peer=self.peer, last_received_ns=self.last_received_ns,
         speed_sequence=speed.sequence if speed is not None else None,
