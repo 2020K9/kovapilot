@@ -149,7 +149,8 @@ class LongitudinalPlanner:
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
-      a_cruise_min = A_FORCE_DECEL_MIN
+      # KOVA kova_up10_1215 (asked 5): comma #39574's floor only with UNRESPONSIVE_BRAKE on; off the cruise floor -0.5 as now.
+      a_cruise_min = A_FORCE_DECEL_MIN if upstream_v10.UNRESPONSIVE_BRAKE else A_CRUISE_MIN
 
     long_control_off = sm['controlsState'].longControlState == LongCtrlState.off
 

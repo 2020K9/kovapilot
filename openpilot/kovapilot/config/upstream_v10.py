@@ -25,3 +25,7 @@ SMALL_MODEL_FORCED = False
 # asked 4: comma lead prediction blending in the MPC (#39445, #39525: the model's lead acceleration mixed into the radar lead when
 # modelProb > 0.5, back to radar when it must brake hard). Off: the radar lead only, as master-jh. KOVA: 앞차 예측 섞기(끔 = 레이더만).
 LEAD_MODEL_BLEND = False
+
+# asked 5: comma braking down to -1.2 m/s^2 while the driver is unresponsive (#39574, forceDecel). Off: the cruise floor A_CRUISE_MIN
+# (-0.5 m/s^2), as master-jh. KOVA: 반응 없는 운전자 제동(끔 = 지금처럼 -0.5).
+UNRESPONSIVE_BRAKE = False
