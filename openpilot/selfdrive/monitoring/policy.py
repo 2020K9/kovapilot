@@ -10,6 +10,7 @@ from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
 from openpilot.common.stat_live import RunningStatFilter
 from openpilot.common.transformations.camera import DEVICE_CAMERAS
+from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 sleep detection, off (janpoo 07:04)
 
 AlertLevel = log.DriverMonitoringState.AlertLevel
 MonitoringPolicy = log.DriverMonitoringState.MonitoringPolicy
@@ -96,6 +97,10 @@ class DRIVER_MONITOR_SETTINGS:
     self._ALWAYS_ON_SLEEP_POSE_WINDOW = 5.
     self._ALWAYS_ON_SLEEP_PHONE_THRESH = 0.1
     self._ALWAYS_ON_SLEEP_POSE_RANGE = radians(15.)
+    # KOVA kova_up10_1215 (janpoo 12/16 07:04 '졸음감지만 따르지 말고'): the comma 1.0 sleep warning while not engaged and the
+    # lockout after 15 sleep alerts, on with kovapilot/config/upstream_v10.py (or in a settings object). KOVA: 순정 1.0 졸음 둘, 끔.
+    self._ALWAYS_ON_SLEEP_ENABLED = upstream_v10.DM_ALWAYS_ON_SLEEP
+    self._EXCESSIVE_SLEEP_LOCKOUT_ENABLED = upstream_v10.DM_SLEEP_LOCKOUT
 
 class DriverPose:
   def __init__(self, settings):
@@ -367,7 +372,8 @@ class DriverMonitoring:
       self.always_on_sleep_filter.reset()
 
   def _update_events(self, driver_engaged, op_engaged, lowspeed, wrong_gear):
-    self.always_on_sleep_filter.update_warning(self.active_policy == MonitoringPolicy.vision)
+    self.always_on_sleep_filter.update_warning(self.active_policy == MonitoringPolicy.vision and
+                                               self.settings._ALWAYS_ON_SLEEP_ENABLED)  # KOVA kova_up10_1215 (sleep detection off)
     self.sleep_alert_1_cnt_cooldown = max(self.sleep_alert_1_cnt_cooldown - 1, 0)
     alert_level_prev = self.alert_level
     self.alert_level = AlertLevel.none
@@ -441,7 +447,9 @@ class DriverMonitoring:
         self.alert_level = AlertLevel.two
       elif self.awareness <= self.threshold_alert_1:
         self.alert_level = AlertLevel.one
-        if alert_level_prev == AlertLevel.none and self.active_policy == MonitoringPolicy.vision and \
+        # KOVA kova_up10_1215 (sleep detection off): the 15 sleep alert count only with the lockout on
+        if self.settings._EXCESSIVE_SLEEP_LOCKOUT_ENABLED and alert_level_prev == AlertLevel.none and \
+           self.active_policy == MonitoringPolicy.vision and \
            certainly_distracted and self.distracted_types['sleep'] and self.sleep_alert_1_cnt_cooldown == 0:
           self.sleep_alert_1_cnt = min(self.sleep_alert_1_cnt + 1, self.settings._EXCESSIVE_SLEEP_ALERT_LOCKOUT_COUNT)
           self.sleep_alert_1_cnt_cooldown = int(self.settings._SLEEP_ALERT_1_CNT_COOLDOWN / DT_DMON)
