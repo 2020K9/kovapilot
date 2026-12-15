@@ -30,6 +30,7 @@ from opendbc.car.car_helpers import get_demo_car_params
 from openpilot.selfdrive.modeld.helpers import chestnut_present, chestnut_compiled
 from openpilot.tools.lib.logreader import LogReader
 from openpilot.tools.lib.log_time_series import msgs_to_time_series
+from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma b4d203e31 skips only with the switch on
 
 """
 CPU usage budget
@@ -490,7 +491,7 @@ def chestnut_models(services):
         sm.update(1000)
     yield sm, procs
 
-@unittest.skip("small model forced")
+@unittest.skipIf(upstream_v10.SMALL_MODEL_FORCED, "small model forced")  # KOVA kova_up10_1215 (asked 3)
 @unittest.skipUnless(HARDWARE.get_device_type() == "mici", "requires MICI")
 class TestChestnutOnroad(OpenpilotTestCase):
   COMMA_HARDWARE_TEST = True
@@ -539,7 +540,7 @@ class TestChestnutOnroad(OpenpilotTestCase):
     assert np.isclose(len(small_model_logs), expected, rtol=0.05, atol=2), f"small model: expected {expected}, got {len(small_model_logs)}"
 
 
-@unittest.skip("small model forced")
+@unittest.skipIf(upstream_v10.SMALL_MODEL_FORCED, "small model forced")  # KOVA kova_up10_1215 (asked 3)
 @unittest.skipUnless(HARDWARE.get_device_type() == "mici", "requires MICI")
 class TestChestnutDrive(OpenpilotTestCase):
   COMMA_HARDWARE_TEST = True

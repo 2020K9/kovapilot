@@ -17,3 +17,7 @@ ACCEL_BOOST = False
 # asked 2: comma relaxed gap 1.45 s like standard (#39440). Off: ours, relaxed 1.75 s (2.0 / 1.75 / 1.45 / 1.25 for the four levels).
 # KOVA: 여유 간격 1.45초(끔 = 우리 1.75초).
 GAP_RELAXED_145 = False
+
+# asked 3: comma 'force small model' (b4d203e31). Off: the big (eGPU) model when it is there, as master-jh (janpoo 12/07 10:17 '안 따름').
+# KOVA: 작은 모델 강제(끔 = 큰 모델 그대로). 켜면 test_onroad 의 큰 모델 시험 둘도 건너뜀.
+SMALL_MODEL_FORCED = False
