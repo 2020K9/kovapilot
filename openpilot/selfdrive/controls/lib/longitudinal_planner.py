@@ -234,7 +234,6 @@ class LongitudinalPlanner:
     curve_offset = self.curve_speed.update(sm['modelV2'], sm['vehicleParameters'].roll)
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
-    output_a_target_e2e = self.update_lane_change_raise(v_ego, output_a_target_e2e)
 
     a_cruise_prev = self.a_cruise
     # KOVA kova_personaccel_1204 (janpoo 12/04 00:48): the cruise candidate towards the set speed is clipped to the limits of the
@@ -266,7 +265,13 @@ class LongitudinalPlanner:
                                      a_cruise_max)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
+    # KOVA kova_up10_1215 (janpoo 12/16 07:29 1.0 위에 우리 기능): the model value before comma's AccelBoost, for the free road raise hold
+    # reasons below ('the model brakes' is judged on the model, not the boosted value). KOVA: 부풀리기 전 모델 값(빈 길 올림 쉼 판단용).
+    a_e2e_model = output_a_target_e2e
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
+    # KOVA kova_up10_1215: our lane change raise after comma's AccelBoost, so the boost does not scale our raise (its max with the
+    # model value as before). KOVA: 우리 차선 변경 올림을 AccelBoost 뒤로(올림을 10~20 % 더 부풀리지 않게, 모델 값과 max 그대로).
+    output_a_target_e2e = self.update_lane_change_raise(v_ego, output_a_target_e2e)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
@@ -354,7 +359,7 @@ class LongitudinalPlanner:
     # KOVA: 되돌아가기 램프 동안에는 빈 길 가속 올림을 쉬지 않는다(램프 상한은 그대로 위 한계).
     capped = ((self.a_speed_cap is not None and not self.speed_cap_recovery) or curve_offset < 0.0 or
               self.lane_change_plan is not None or self.a_lane_change_raise is not None)
-    reasons = hold_reasons(a_e2e=output_a_target_e2e, should_stop_e2e=output_should_stop_e2e, model=sm['modelV2'],
+    reasons = hold_reasons(a_e2e=a_e2e_model, should_stop_e2e=output_should_stop_e2e, model=sm['modelV2'],  # KOVA kova_up10_1215
                            radar_state=sm['radarState'], capped=capped, turn_ahead_m=turn_ahead_m, v_ego=v_ego,
                            standstill=sm['carState'].standstill)
     # KOVA kova_tesladecelimpl_1211 (janpoo 12/11 09:13:08 '2.A'): the free road raise (the acceleration side) stays off on Tesla.
