@@ -33,3 +33,7 @@ UNRESPONSIVE_BRAKE = False
 # asked 6: comma cruise accel from the predicted speed without the 1 s smoothing (#39589). Off: master-jh (the current speed, smoothed
 # over 1 s). KOVA: 크루즈 가속을 예측 속도로·부드럽힘 없이(끔 = 지금처럼).
 PREDICTED_CRUISE_ACCEL = False
+
+# asked 7: comma lane change counts only steering presses that start after engaging (#39549). Off: any press in the lane change
+# direction starts it, as master-jh. KOVA: 맞물린 뒤 누른 핸들만 차선 변경 시작(끔 = 지금처럼).
+LANE_CHANGE_NEW_PRESS_ONLY = False
