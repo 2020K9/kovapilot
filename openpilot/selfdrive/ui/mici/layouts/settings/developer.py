@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from openpilot.common.time_helpers import system_time_valid
+from openpilot.kovapilot.display import navigation_off  # KOVA kova_navoff_1211: 길 안내 스위치(꺼 둠)
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
@@ -119,6 +120,10 @@ class DeveloperLayoutMici(NavScroller):
     # Hide non-release toggles on release builds
     for item in release_blocked_toggles:
       item.set_visible(not ui_state.is_release)
+    # KOVA kova_navoff_1211 (janpoo 12/11 14:31:13 '그냥 콤마에서 길안내를 꺼두자. 지우진 말고 쓰지 않게.'): the navigation
+    # toggle is hidden while the KOVA switch keeps route guidance off (it would do nothing), as on release builds; its code stays.
+    # KOVA: 길 안내를 KOVA 스위치로 끈 동안 'navigation (alpha)' 토글 숨김(눌러도 아무것도 안 됨, release 때와 같은 꼴) — 토글 코드는 남김.
+    self._navigation_toggle.set_visible(not ui_state.is_release and not navigation_off.NAVIGATION_OFF)
 
     # Disable toggles that require offroad
     for item in onroad_blocked_toggles:

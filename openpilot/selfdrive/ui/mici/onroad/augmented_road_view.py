@@ -14,6 +14,9 @@ from openpilot.selfdrive.ui.mici.onroad.model_renderer import ModelRenderer
 from openpilot.selfdrive.ui.mici.onroad.navigation import NavigationPanel, PANEL_WIDTH
 from openpilot.selfdrive.ui.mici.onroad.confidence_ball import ConfidenceBall
 from openpilot.selfdrive.ui.mici.onroad.cameraview import CameraView
+from openpilot.selfdrive.ui.mici.onroad.clock_view import ClockView
+from openpilot.selfdrive.ui.mici.onroad.clock_route_view import ClockRouteView
+from openpilot.kovapilot.display.screen_mode import SCREEN_MODE_CLOCK
 from openpilot.system.ui.lib.application import FontWeight, gui_app, MousePos, MouseEvent, TextAlignment, TextAlignmentVertical
 from openpilot.system.ui.widgets.label import UnifiedLabel
 from openpilot.system.ui.widgets import Widget
@@ -183,6 +186,8 @@ class AugmentedRoadView(CameraView):
     self._driver_state_renderer = DriverStateRenderer(background=False)
     self._status = StatusFade(0.1)
     self._confidence_ball = ConfidenceBall()
+    self._clock_view = ClockView()
+    self._clock_route_view = ClockRouteView(self._navigation)
     self._offroad_label = UnifiedLabel("start the car", 46, FontWeight.DISPLAY,
                                        text_color=rl.Color(255, 255, 255, 255),
                                        alignment=TextAlignment.LEFT,
@@ -227,6 +232,10 @@ class AugmentedRoadView(CameraView):
       self._hud_renderer.set_wheel_critical_icon(False)
       self._driver_state_renderer.set_warning(False)
       self._render_left_panel(False)
+      return
+
+    if ui_state.screen_mode == SCREEN_MODE_CLOCK:
+      self._render_clock()
       return
 
     self._switch_stream_if_needed(ui_state.sm)
@@ -292,6 +301,47 @@ class AugmentedRoadView(CameraView):
     if show_navigation:
       self._navigation.render(rl.Rectangle(self._content_rect.x + self._content_rect.width, self.rect.y, PANEL_WIDTH, self.rect.height))
 
+    self._bookmark_icon.render(self.rect)
+
+  def _render_clock(self):
+    # KOVA display.onroad_screen_mode 1 (kova_clockimpl_1203): a clock where the camera was. The side panel and the alerts
+    # stay. Route guidance takes the clock's whole area (ClockRouteView, kova_clockui_1203) in place of the route panel at
+    # the right edge. While an alert is drawn, fading out included, neither is drawn and the clock keeps its place, so it
+    # comes back where it was (janpoo 12/03 15:55, ① B). The camera frames are neither received nor drawn (the VisionIPC
+    # clients stay for Driving), nor the path, HUD and confidence ball.
+    rl.draw_rectangle_rec(self.rect, rl.BLACK)
+    self._update_calibration()
+
+    alert_to_render, not_animating_out = self._alert_renderer.will_render()
+    show_navigation = ui_state.navigation_enabled and ui_state.nav_destination_set and alert_to_render is None
+    self._content_rect = rl.Rectangle(self.rect.x + SIDE_PANEL_WIDTH, self.rect.y, self.rect.width - SIDE_PANEL_WIDTH, self.rect.height)
+    self._hud_renderer.set_wheel_critical_icon(alert_to_render is not None and not not_animating_out and
+                                               alert_to_render.visual_alert == car.CarControl.HUDControl.VisualAlert.steerRequired)
+
+    rl.begin_scissor_mode(int(self._content_rect.x), int(self._content_rect.y), int(self._content_rect.width), int(self._content_rect.height))
+    # KOVA kova_limithudfix_1211 (janpoo 12/11 12:24:48, 12:33:49 '... 원래 위치에 보여도 괜찮어', 12:34:29, 12:52:45): the driving
+    # page's top left (set speed, limit display) by its own code at its place first, neither under an alert. The clock hides only while
+    # its ink overlaps theirs (placed as under an alert, so it comes back where it was); route guidance goes below them, its whole area
+    # again without them. KOVA: 운전 화면 왼쪽 위(설정 속도·제한 표시)를 그 코드 그대로 같은 자리에 먼저(알림 밑 아님) — 글자가 겹칠
+    # 때만 시계 숨김(같은 자리로 돌아옴), 길 안내는 그 밑으로 줄어 그림, 없으면 원래 크기.
+    self._hud_renderer.set_can_draw_top_icons(alert_to_render is None)
+    top = self._hud_renderer.render_clock_top(self._content_rect)
+    if alert_to_render is not None:
+      self._clock_view.hide_under_alert(self._content_rect)
+    elif show_navigation:
+      area = self._content_rect
+      if top:  # 8 px under their ink: the route view keeps its 16 px margin inside the area
+        bottom = max(box.y + box.height for box in top) - 8
+        area = rl.Rectangle(area.x, bottom, area.width, area.y + area.height - bottom)
+      self._clock_route_view.render(area)
+    elif top:
+      self._clock_view.render_clear_of(self._content_rect, top)
+    else:
+      self._clock_view.render(self._content_rect)
+    self._alert_renderer.render(self._content_rect)
+    rl.end_scissor_mode()
+
+    self._render_left_panel(False)
     self._bookmark_icon.render(self.rect)
 
   def _render_offroad_text(self, rect: rl.Rectangle):

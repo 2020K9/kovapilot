@@ -32,6 +32,7 @@ class DriverStateRenderer(Widget):
     self._inset = inset
 
     self._is_active = False
+    self._disabled = False
     self._is_rhd = False
     self._face_detected = False
     self._face_pitch = 0.
@@ -87,7 +88,7 @@ class DriverStateRenderer(Widget):
   def should_draw(self):
     # dimmed doesn't need driver data, so it also shows offroad
     return (self._should_draw and (self._show_under_alerts or ui_state.sm["selfdriveState"].alertSize == AlertSize.none) and
-            (self._dimmed > 0 or ui_state.received_since_started("driverStateV2")))
+            (self._disabled or self._dimmed > 0 or ui_state.received_since_started("driverStateV2")))
 
   def set_force_active(self, force_active: bool):
     """Force the dmoji to always appear active (green) regardless of actual state"""
@@ -109,12 +110,16 @@ class DriverStateRenderer(Widget):
     if self._background:
       rl.draw_texture_ex(self._dm_background,
                          rl.Vector2(self._rect.x, self._rect.y), 0.0, 1.0,
-                         rl.Color(255, 255, 255, int(255 * self._fade_filter.x)))
+                         rl.Color(255, 80 if self._disabled else 255, 80 if self._disabled else 255,
+                                  int(255 * self._fade_filter.x)))
 
     warning = self._warning_filter.update(self._warning)
     person_pos = rl.Vector2(self._rect.x + (self._rect.width - self._dm_person.width) / 2,
                             self._rect.y + (self._rect.height - self._dm_person.height) / 2)
     person_color = lerp_color(PERSON_WHITE, PERSON_ORANGE, warning)
+    # KOVA kova_up10_1215: driver monitoring disabled (320026f4d) keeps the red person as before. KOVA: 감시 꺼짐이면 빨간 사람(전처럼).
+    if self._disabled:
+      person_color = rl.Color(255, 80, 80, 255)
     person_alpha = 255 * 0.9 * self._fade_filter.x
     rl.draw_texture_ex(self._dm_person, person_pos, 0.0, 1.0, rl.Color(person_color.r, person_color.g, person_color.b, int(person_alpha)))
     rl.draw_texture_ex(self._dm_person_highlight, person_pos, 0.0, 1.0, rl.Color(255, 255, 255, int(person_alpha * warning)))
@@ -138,6 +143,7 @@ class DriverStateRenderer(Widget):
     sm = ui_state.sm
 
     dm_state = sm["driverMonitoringState"]
+    self._disabled = dm_state.disableReason != log.DriverMonitoringState.DisableReason.none
     self._is_active = sm.valid["driverMonitoringState"] and dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision
     self._is_rhd = dm_state.isRHD
     self._face_detected = dm_state.visionPolicyState.faceDetected
@@ -151,6 +157,12 @@ class DriverStateRenderer(Widget):
 
   def _update_state(self):
     # Get monitoring state
+    dm_state = ui_state.sm["driverMonitoringState"]
+    self._disabled = dm_state.disableReason != log.DriverMonitoringState.DisableReason.none
+    if self._disabled:
+      self._is_active = False
+      self._fade_filter.update(1.0)
+      return
     _ = self.get_driver_data()
     pitch = self._pitch_filter.update(self._face_pitch)
     yaw = self._yaw_filter.update(self._face_yaw)

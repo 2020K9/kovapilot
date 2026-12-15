@@ -38,6 +38,9 @@ dependencies = [
   "PyJWT[crypto]",
   "websocket_client",
 
+  # KovaLink local gateway
+  "aiohttp>=3.12,<4",
+
   # joystickd
   "inputs",
 
@@ -88,6 +91,9 @@ Homepage = "https://github.com/commaai/openpilot"
 [dependency-groups]
 standalone = [
   "openpilot[submodules]",
+]
+kovalink-gateway = [
+  "aiohttp>=3.12,<4",
 ]
 
 [build-system]

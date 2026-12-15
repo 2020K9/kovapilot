@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import sys
+import contextlib
 import os
 import re
 import datetime
@@ -29,6 +29,56 @@ OVERLAY_MERGED = os.path.join(STAGING_ROOT, "merged")
 FINALIZED = os.path.join(STAGING_ROOT, "finalized")
 
 OVERLAY_INIT = Path(os.path.join(BASEDIR, ".overlay_init"))
+
+# Automatic updates switched from KovaLink (janpoo6427 2026-12-01): the stock
+# DisableUpdates param is read while updated runs, not only when it starts.
+# Turning it on stops a download within OFF_POLL seconds and drops what was
+# downloaded (decision A); turning it off again lets updated download again.
+OFF_POLL = 1.0
+_off_params = None  # Params while main() runs; None: commands are not watched
+_last_copy_check = 0.0
+
+
+class UpdatesOff(Exception):
+  """Automatic updates were turned off (DisableUpdates) while updating."""
+
+
+def updates_off(params=None) -> bool:
+  params = params if params is not None else _off_params
+  return params is not None and params.get_bool("DisableUpdates")
+
+
+def drop_staged_update(params) -> None:
+  """Automatic updates off (decision A): a downloaded update is never swapped in.
+
+  The stock invalidation first (the ready flag), then the finalized copy
+  itself; the running folder (BASEDIR) is never touched.
+  """
+  set_consistent_flag(False)
+  params.put_bool("UpdateAvailable", False, block=True)
+  params.put_bool("UpdaterFetchAvailable", False, block=True)
+  params.put("UpdaterNewDescription", "", block=True)
+  params.put("UpdaterNewReleaseNotes", b"", block=True)
+  finalized = Path(FINALIZED)
+  if finalized.is_dir() and not finalized.is_symlink():
+    target, running = finalized.resolve(), Path(BASEDIR).resolve()
+    if target != running and running not in target.parents and target not in running.parents:
+      shutil.rmtree(target, ignore_errors=True)
+      cloudlog.info("automatic updates off, dropped the downloaded update")
+
+
+def kova_link_pin():
+  """(commit, branch) KovaLink pinned the folder to, or None (janpoo6427 2026-11-30, decision B).
+
+  A commit picked from KovaLink that is not the head of its branch stays until
+  KovaLink picks the head again: nothing is downloaded or swapped in meanwhile.
+  """
+  try:
+    from openpilot.kovapilot.gateway.link_switch import read_pin
+    return read_pin(BASEDIR)
+  except Exception:
+    cloudlog.exception("could not read the KovaLink pin")
+    return None
 
 # do not allow to engage after this many hours onroad and this many routes
 HOURS_NO_CONNECTIVITY_MAX = 27
@@ -61,14 +111,66 @@ class WaitTimeHelper:
     self.ready_event.set()
 
   def sleep(self, t: float) -> None:
-    self.ready_event.wait(timeout=t)
+    # Also wakes when automatic updates are turned on or off from KovaLink.
+    deadline = time.monotonic() + t
+    off = updates_off()
+    while not self.ready_event.wait(timeout=max(0.0, min(OFF_POLL, deadline - time.monotonic()))):
+      if time.monotonic() >= deadline or updates_off() != off:
+        return
 
 def write_time_to_param(params, param) -> None:
   t = datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
   params.put(param, t, block=True)
 
 def run(cmd: list[str], cwd: str | None = None) -> str:
-  return subprocess.check_output(cmd, cwd=cwd, stderr=subprocess.STDOUT, encoding='utf8')
+  if _off_params is None:
+    return subprocess.check_output(cmd, cwd=cwd, stderr=subprocess.STDOUT, encoding='utf8')
+  if updates_off():
+    raise UpdatesOff(cmd)
+  # A command run as root (mount, rm of the staging area) finishes; any other
+  # (git fetch, checkout, LFS) is stopped with its children when automatic
+  # updates are turned off.
+  stoppable = cmd[0] != "sudo"
+  with subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf8',
+                        start_new_session=stoppable) as proc:
+    try:
+      while True:
+        try:
+          output, _ = proc.communicate(timeout=OFF_POLL)
+          break
+        except subprocess.TimeoutExpired:
+          if stoppable and updates_off():
+            raise UpdatesOff(cmd) from None
+    except BaseException:
+      if stoppable:
+        with contextlib.suppress(OSError):
+          os.killpg(proc.pid, signal.SIGTERM)
+        try:
+          proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+          with contextlib.suppress(OSError):
+            os.killpg(proc.pid, signal.SIGKILL)
+          proc.communicate()
+      else:
+        proc.kill()
+        proc.communicate()
+      raise
+  if updates_off() and stoppable:
+    raise UpdatesOff(cmd)
+  if proc.returncode:
+    raise subprocess.CalledProcessError(proc.returncode, cmd, output=output)
+  return output
+
+
+def _copy_unless_off(src, dst, *, follow_symlinks=True):
+  # finalize copies the whole checkout; stop it too (checked at most every OFF_POLL s).
+  global _last_copy_check
+  now = time.monotonic()
+  if now - _last_copy_check >= OFF_POLL:
+    _last_copy_check = now
+    if updates_off():
+      raise UpdatesOff("finalize")
+  return shutil.copy2(src, dst, follow_symlinks=follow_symlinks)
 
 
 def set_consistent_flag(consistent: bool) -> None:
@@ -184,7 +286,7 @@ def finalize_update() -> None:
   # Copy the merged overlay view and set the update ready flag
   if os.path.exists(FINALIZED):
     shutil.rmtree(FINALIZED)
-  shutil.copytree(OVERLAY_MERGED, FINALIZED, symlinks=True)
+  shutil.copytree(OVERLAY_MERGED, FINALIZED, symlinks=True, copy_function=_copy_unless_off)
 
   run(["git", "reset", "--hard"], FINALIZED)
   run(["git", "submodule", "foreach", "--recursive", "git", "reset", "--hard"], FINALIZED)
@@ -199,6 +301,12 @@ def finalize_update() -> None:
   except subprocess.CalledProcessError:
     cloudlog.exception(f"Failed git cleanup, took {time.monotonic() - t:.3f} s")
 
+  if kova_link_pin() is not None:
+    # KovaLink pinned an older commit while this was downloading.
+    cloudlog.info("pinned by KovaLink, not marking the overlay update ready")
+    return
+  if updates_off():
+    raise UpdatesOff("finalize")
   set_consistent_flag(True)
   cloudlog.info("done finalizing overlay")
 
@@ -277,7 +385,7 @@ class Updater:
     self.params.put("UpdateFailedCount", failed_count, block=True)
     self.params.put("UpdaterTargetBranch", self.target_branch, block=True)
 
-    self.params.put_bool("UpdaterFetchAvailable", self.update_available, block=True)
+    self.params.put_bool("UpdaterFetchAvailable", self.update_available and kova_link_pin() is None, block=True)
     if len(self.branches):
       self.params.put("UpdaterAvailableBranches", ','.join(self.branches.keys()), block=True)
 
@@ -416,14 +524,21 @@ class Updater:
 
 
 def main() -> None:
-  # own process group, so manager also stops git gc's children
+  global _off_params
+  # KOVA kova_up10_1215: comma 1.0 (#39600) own process group, so manager also stops git gc's children. KOVA: 순정 1.0 줄.
   os.setpgrp()
+  try:
+    _main()
+  finally:
+    _off_params = None
+
+
+def _main() -> None:
+  global _off_params
   params = Params()
 
-  if params.get_bool("DisableUpdates"):
-    cloudlog.warning("updates are disabled by the DisableUpdates param")
-    sys.exit(0)
-
+  # DisableUpdates no longer ends updated: it waits, so turning automatic
+  # updates on again from KovaLink downloads without a restart (janpoo6427 2026-12-01).
   with open(LOCK_FILE, 'w') as ov_lock_fd:
     try:
       fcntl.flock(ov_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -447,11 +562,26 @@ def main() -> None:
 
     # set initial state
     params.put("UpdaterState", "idle", block=True)
+    _off_params = params
 
     # Run the update loop
     first_run = True
+    dropped = False
     while True:
       wait_helper.ready_event.clear()
+
+      if updates_off(params):
+        # Automatic updates off: nothing is checked or downloaded, and what was
+        # downloaded is dropped once (decision A).
+        if not dropped:
+          cloudlog.warning("updates are disabled by the DisableUpdates param")
+          drop_staged_update(params)
+          params.put("UpdaterState", "idle", block=True)
+          dropped = True
+        wait_helper.user_request = UserRequest.NONE
+        wait_helper.sleep(10*60)
+        continue
+      dropped = False
 
       # Attempt an update
       exception = None
@@ -469,22 +599,34 @@ def main() -> None:
 
         update_failed_count += 1
 
-        # check for update
-        params.put("UpdaterState", "checking...", block=True)
-        updater.check_for_update()
-
-        # download update
-        last_fetch = params.get("UpdaterLastFetchTime")
-        timed_out = last_fetch is None or (datetime.datetime.now(datetime.UTC).replace(tzinfo=None) - last_fetch > datetime.timedelta(days=3))
-        user_requested_fetch = wait_helper.user_request == UserRequest.FETCH
-        if params.get_bool("NetworkMetered") and not timed_out and not user_requested_fetch:
-          cloudlog.info("skipping fetch, connection metered")
-        elif wait_helper.user_request == UserRequest.CHECK:
-          cloudlog.info("skipping fetch, only checking")
+        pin = kova_link_pin()
+        if pin is not None:
+          # janpoo6427 2026-11-30 (decision B): no download and no swap while pinned.
+          cloudlog.info(f"skipping update, pinned by KovaLink to {pin[1]} ({pin[0][:9]})")
+          set_consistent_flag(False)
         else:
-          updater.fetch_update()
-          write_time_to_param(params, "UpdaterLastFetchTime")
+          # check for update
+          params.put("UpdaterState", "checking...", block=True)
+          updater.check_for_update()
+
+          # download update
+          last_fetch = params.get("UpdaterLastFetchTime")
+          timed_out = last_fetch is None or (datetime.datetime.now(datetime.UTC).replace(tzinfo=None) - last_fetch > datetime.timedelta(days=3))
+          user_requested_fetch = wait_helper.user_request == UserRequest.FETCH
+          if params.get_bool("NetworkMetered") and not timed_out and not user_requested_fetch:
+            cloudlog.info("skipping fetch, connection metered")
+          elif wait_helper.user_request == UserRequest.CHECK:
+            cloudlog.info("skipping fetch, only checking")
+          else:
+            updater.fetch_update()
+            write_time_to_param(params, "UpdaterLastFetchTime")
         update_failed_count = 0
+      except UpdatesOff:
+        # Turned off while updating: the overlay is made again when it is turned on.
+        cloudlog.info("automatic updates turned off, stopped updating")
+        OVERLAY_INIT.unlink(missing_ok=True)
+        update_failed_count = 0
+        continue
       except subprocess.CalledProcessError as e:
         cloudlog.event(
           "update process failed",
@@ -503,6 +645,8 @@ def main() -> None:
         params.put("UpdaterState", "idle", block=True)
         update_successful = (update_failed_count == 0)
         updater.set_params(update_successful, update_failed_count, exception)
+      except UpdatesOff:
+        continue
       except Exception:
         cloudlog.exception("uncaught updated exception while setting params, shouldn't happen")
 

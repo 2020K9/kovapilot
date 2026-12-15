@@ -59,7 +59,9 @@ def build() -> None:
 
     # Show TextWindow
     spinner.close()
-    if not os.getenv("CI"):
+    # After a change from KovaLink the launch script goes back to the previous
+    # commit instead of waiting on this screen (janpoo6427 2026-11-30).
+    if not os.getenv("CI") and not os.getenv("KOVA_LINK_BUILD_GUARD"):
       with TextWindow("openpilot failed to build\n \n" + error_s) as t:
         t.wait_for_exit()
     sys.exit(1)

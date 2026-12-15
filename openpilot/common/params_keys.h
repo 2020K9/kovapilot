@@ -26,6 +26,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"CarParamsPrevRoute", {PERSISTENT, BYTES}},
     {"CompletedTrainingVersion", {PERSISTENT, STRING, "0"}},
     {"ControlsReady", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
+    // Legacy cruise values are imported at startup if the corresponding KovaParams setting is absent.
+    {"CruiseAcceleratorSync", {PERSISTENT, BOOL, "0"}},
+    {"CruiseAcceleratorSyncStockShadow", {PERSISTENT, BOOL, "0"}},
     {"CurrentBootlog", {PERSISTENT, STRING}},
     {"CurrentRoute", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, STRING}},
     {"DisableDriverCameraIR", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, BOOL}},
@@ -38,6 +41,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"DoShutdown", {CLEAR_ON_MANAGER_START, BOOL}},
     {"DoUninstall", {CLEAR_ON_MANAGER_START, BOOL}},
     {"DriverTooDistracted", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, BOOL}},
+    {"DriverMonitoringSessionDisabled", {PERSISTENT, BOOL}},
     {"DriverLockoutCount", {CLEAR_ON_MANAGER_START | CLEAR_ON_IGNITION_ON, INT, "0"}},
     {"AlphaLongitudinalEnabled", {PERSISTENT | DEVELOPMENT_ONLY, BOOL}},
     {"FirmwareQueryDone", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
@@ -66,6 +70,19 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"IsReleaseBranch", {CLEAR_ON_MANAGER_START, BOOL}},
     {"IsTestedBranch", {CLEAR_ON_MANAGER_START, BOOL}},
     {"JoystickDebugMode", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, BOOL}},
+    // the dashcam mode chosen with cancel held 5 s in Park, kept until the same hold (kovapilot/engagement/park_cancel_hold.py)
+    {"KovaDashcamMode", {PERSISTENT, BOOL}},
+    {"KovaGapFourLevelCar", {PERSISTENT, STRING}},
+    {"KovaGitUpdateRequest", {PERSISTENT, JSON}},
+    // what steering.lane_centering_low learned, for one car and one model (kovapilot/lateral/lane_centering.py)
+    {"KovaLaneCenteringLearned", {PERSISTENT, JSON}},
+    {"KovaLinkGatewayEnabled", {PERSISTENT, BOOL, "0"}},
+    // what modeld loaded and runs, for the KovaLink vehicle info (kovapilot/vehicle/model_provenance.py)
+    {"KovaModelProvenance", {CLEAR_ON_MANAGER_START, JSON}},
+    {"KovaParams", {PERSISTENT, JSON}},
+    // KOVA kova_sorentolongimpl_1207: the radar rewiring check result (radar on bus 2 or not), kept until a check finds the
+    // other (kovapilot/vehicle/radar_scc_check.py); card passes 'moved' to get_car at the next start
+    {"KovaRadarSccCheck", {PERSISTENT, JSON}},
     {"LanguageSetting", {PERSISTENT, STRING, "en"}},
     {"LastAthenaPingTime", {CLEAR_ON_MANAGER_START, INT}},
     {"LastGPSPosition", {PERSISTENT, BYTES}},
@@ -104,6 +121,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"Offroad_ConnectivityNeededPrompt", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_ExcessiveActuation", {PERSISTENT, JSON}},
     {"Offroad_Pairing", {CLEAR_ON_MANAGER_START, JSON}},
+    {"Offroad_KovaLinkPairing", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_Recalibration", {CLEAR_ON_MANAGER_START | CLEAR_ON_ONROAD_TRANSITION, JSON}},
     {"Offroad_TemperatureTooHigh", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_UnregisteredHardware", {CLEAR_ON_MANAGER_START, JSON}},

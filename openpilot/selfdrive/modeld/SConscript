@@ -1,6 +1,7 @@
 import ctypes.util
 import glob
 import os
+import subprocess
 from SCons.Script import Action, Value
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
 from openpilot.common.transformations.model import MEDMODEL_INPUT_SIZE, DM_INPUT_SIZE
@@ -51,6 +52,29 @@ def compile_model(onnx_path, pkl_path):
 
 compile_model('models/dmonitoring_model.onnx', 'models/dmonitoring_model_tinygrad.pkl')
 compile_model('models/driving_supercombo.onnx', 'models/driving_tinygrad.pkl')
+
+# KOVA kova_modelname_1202: record the sha256 of the onnx and of the pkl built from it, so the model name is found by
+# the onnx sha256 (kovapilot/vehicle/model_names.py). Stdlib only, runs once per build of the pkl.
+# KOVA kova_modelsel_impl_1202: build record 2 also names the tinygrad commit that built the pkl, and the build time.
+model_names_script = File('#openpilot/kovapilot/vehicle/model_names.py').abspath
+def tinygrad_commit():
+  for args in (['git', '-C', Dir('#tinygrad_repo').abspath, 'rev-parse', 'HEAD'],
+               ['git', '-C', Dir('#').abspath, 'rev-parse', 'HEAD:tinygrad_repo']):
+    try:
+      sha = subprocess.run(args, capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+      continue
+    if len(sha) == 40 and all(c in '0123456789abcdef' for c in sha):
+      return sha
+  return 'unknown'
+tool_commit = tinygrad_commit()
+def build_record(onnx_path, pkl_path):
+  onnx_path, pkl_path = File(onnx_path).abspath, File(pkl_path).abspath
+  record_path = pkl_path + '.kova_build.json'
+  cmd = f'python3 "{model_names_script}" build-record "{onnx_path}" "{pkl_path}" "{record_path}" --tool-commit {tool_commit}'
+  lenv.Command(record_path, [onnx_path, pkl_path, model_names_script, Value(cmd)], Action(cmd, "  [KOVA] $TARGET"))
+
+build_record('models/driving_supercombo.onnx', 'models/driving_tinygrad.pkl')
 
 model_w, model_h = MEDMODEL_INPUT_SIZE
 for cam_w, cam_h in camera_configs:

@@ -29,6 +29,21 @@ function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
 
+  local kova_link_dir kova_link_pin="" kova_link_pin_commit=""
+  kova_link_dir="$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null)/kova_link"
+  # kova_link_pin: KovaLink picked a commit that is not the head of its branch
+  # (janpoo6427 2026-11-30, decision B). While the folder runs that commit no
+  # overlay update is swapped in, until KovaLink picks the head again.
+  if [ -f "$kova_link_dir/pinned" ]; then
+    read -r kova_link_pin_commit _ < "$kova_link_dir/pinned"
+    [ -n "$kova_link_pin_commit" ] && [ "$kova_link_pin_commit" = "$(git -C "$DIR" rev-parse HEAD 2>/dev/null)" ] && kova_link_pin=1
+  fi
+  # kova_auto_update: automatic updates turned off from KovaLink (the stock
+  # DisableUpdates param, janpoo6427 2026-12-01 decision A). An overlay update
+  # downloaded before that is dropped, not swapped in.
+  local kova_updates_off=""
+  [ "$(cat "${PARAMS_ROOT:-/data/params}/d/DisableUpdates" 2>/dev/null)" = "1" ] && kova_updates_off=1
+
   # Check to see if there's a valid overlay-based update available. Conditions
   # are as follows:
   #
@@ -43,7 +58,14 @@ function launch {
     if [ $? -eq 0 ]; then
       echo "${DIR} has been modified, skipping overlay update installation"
     else
-      if [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then
+      if [ -n "$kova_link_pin" ]; then
+        echo "Pinned by KovaLink to ${kova_link_pin_commit}, not installing the overlay update"
+      elif [ -n "$kova_updates_off" ]; then
+        if [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then
+          echo "Automatic updates are off, dropping the downloaded overlay update"
+          rm -f "${STAGING_ROOT}/finalized/.overlay_consistent"
+        fi
+      elif [ -f "${STAGING_ROOT}/finalized/.overlay_consistent" ]; then
         if [ ! -d /data/safe_staging/old_openpilot ]; then
           echo "Valid overlay update found, installing"
           LAUNCHER_LOCATION="${BASH_SOURCE[0]}"
@@ -69,6 +91,13 @@ function launch {
   ln -sfn "$(pwd)" /data/pythonpath
   export PYTHONPATH="$PWD"
 
+  # Direct installs can still carry Git LFS's external filter in .git/config.
+  if [ -x "$DIR/tools/lfs.sh" ] &&
+     [ "$(git -C "$DIR" config --get filter.lfs.process)" = 'git-lfs filter-process' ] &&
+     ! git -C "$DIR" lfs version >/dev/null 2>&1; then
+    "$DIR/tools/lfs.sh" install || echo "Could not migrate the Git LFS filter"
+  fi
+
   # submodule package symlinks for PYTHONPATH imports on device.
   # on PC these come from editable installs via pyproject.toml / uv.
   ln -sfn msgq_repo/msgq msgq
@@ -85,10 +114,34 @@ function launch {
   # write tmux scrollback to a file
   tmux capture-pane -pq -S-1000 > /tmp/launch_log
 
+  # After a change from KovaLink (openpilot/kovapilot/gateway/link_switch.py,
+  # janpoo6427 2026-11-30): build it and watch openpilot come up; when it does
+  # not build or is not up within three minutes, go back to the commit written
+  # before the change and start again.
+  local kova_link_guard=""
+  if [ -f "$kova_link_dir/previous" ]; then
+    kova_link_guard="$kova_link_dir/guard.py"
+    [ -f "$kova_link_guard" ] || kova_link_guard="$DIR/openpilot/kovapilot/gateway/link_switch.py"
+    python3 "$kova_link_guard" mark "$DIR" verifying || echo "Could not mark the KovaLink change"
+  fi
+
   # start manager
   cd openpilot/system/manager
   if [ ! -f "$DIR/prebuilt" ]; then
-    ./build.py
+    if [ -n "$kova_link_guard" ]; then
+      if ! KOVA_LINK_BUILD_GUARD=1 ./build.py; then
+        echo "The KovaLink change did not build, going back to the previous commit"
+        if python3 "$kova_link_guard" rollback "$DIR" buildFailed; then
+          cd "$DIR" && exec "$DIR/launch_chffrplus.sh"
+        fi
+        ./build.py
+      fi
+    else
+      ./build.py
+    fi
+  fi
+  if [ -n "$kova_link_guard" ]; then
+    setsid python3 "$kova_link_guard" watch "$DIR" > /tmp/kova_link_watch.log 2>&1 < /dev/null &
   fi
   ./manager.py
 

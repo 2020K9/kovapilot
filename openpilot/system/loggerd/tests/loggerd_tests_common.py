@@ -68,6 +68,9 @@ class UploaderTestCase(OpenpilotTestCase):
     self.enterContext(mock.patch.object(uploader, "Api", MockApiIgnore))
 
   def setup_method(self):
+    original_policy = uploader.route_upload_enabled
+    uploader.route_upload_enabled = lambda: True
+    self.addCleanup(setattr, uploader, "route_upload_enabled", original_policy)
     self.enterContext(mock.patch.object(uploader, "Api", MockApi))
     uploader.fake_upload = True
     uploader.force_wifi = True

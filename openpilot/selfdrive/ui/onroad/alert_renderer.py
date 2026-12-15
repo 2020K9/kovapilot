@@ -6,7 +6,7 @@ from opendbc.car.structs import car
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.hardware import COMMA_HARDWARE
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment, TextAlignmentVertical
-from openpilot.system.ui.lib.multilang import tr
+from openpilot.system.ui.lib.multilang import tr, tr_noop
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import Label
@@ -29,6 +29,18 @@ ALERT_HEIGHTS = {
 }
 
 SELFDRIVE_STATE_TIMEOUT = 5  # Seconds
+# KOVA: selfdrived alerts shown in the UI language (the texts are in translations/app_*.po)
+TRANSLATED_ALERT_EVENTS = {
+  "commaPreparing": (tr_noop("Getting Ready"),),
+  # KOVA steering.lane_change_mode: the navigation reports the outermost lane (other autoLaneChange texts have no translation)
+  "autoLaneChange": (tr_noop("Leftmost Lane: No Auto Lane Change"), tr_noop("Rightmost Lane: No Auto Lane Change")),
+  # KOVA: the driver's door or belt while driving with openpilot steering (janpoo 11/30 15:06), the entry block too
+  # ("openpilot Unavailable" / "Door Open")
+  "doorOpenDriving": (tr_noop("Door Open"), tr_noop("Close the Door")),
+  "seatbeltUnlatchedDriving": (tr_noop("Seatbelt Unlatched"), tr_noop("Fasten Your Seatbelt")),
+  # KOVA kova_teslasoftovimpl_1211 (janpoo 12/11 18:44:20 '3.A'): openpilot steering paused for the driver more than 3 s (Tesla HW4.5)
+  "kovaSteerYield": (tr_noop("Yielding Steering"),),
+}
 SELFDRIVE_UNRESPONSIVE_TIMEOUT = 10  # Seconds
 
 # Constants
@@ -72,6 +84,14 @@ ALERT_CRITICAL_REBOOT = Alert(
 )
 
 
+def alert_texts(alert_type: str, text1: str, text2: str) -> tuple[str, str]:
+  """KOVA: the texts of a selfdrived alert, in the UI language for the events in TRANSLATED_ALERT_EVENTS."""
+  if alert_type.split("/", maxsplit=1)[0] not in TRANSLATED_ALERT_EVENTS:
+    return text1, text2
+  # tr("") would return the .po header
+  return (tr(text1) if text1 else text1), (tr(text2) if text2 else text2)
+
+
 def get_alert(sm: messaging.SubMaster) -> Alert | None:
   """Generate the current alert based on selfdrive state."""
   ss = sm['selfdriveState']
@@ -102,7 +122,8 @@ def get_alert(sm: messaging.SubMaster) -> Alert | None:
     return None
 
   # Return current alert
-  return Alert(text1=ss.alertText1, text2=ss.alertText2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
+  text1, text2 = alert_texts(ss.alertType, ss.alertText1, ss.alertText2)
+  return Alert(text1=text1, text2=text2, size=ss.alertSize.raw, status=ss.alertStatus.raw,
                visual_alert=ss.alertHudVisual, alert_type=ss.alertType)
 
 

@@ -92,6 +92,38 @@ msgstr "정말 보정을 재설정하시겠습니까?"
 msgid "Are you sure you want to uninstall?"
 msgstr "정말 제거하시겠습니까?"
 
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Getting Ready"
+msgstr "준비 중"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Leftmost Lane: No Auto Lane Change"
+msgstr "맨 왼쪽 차선: 자동 차선 변경 안 함"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Rightmost Lane: No Auto Lane Change"
+msgstr "맨 오른쪽 차선: 자동 차선 변경 안 함"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Door Open"
+msgstr "문 열림"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Close the Door"
+msgstr "문을 닫으세요"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Seatbelt Unlatched"
+msgstr "안전벨트 풀림"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Fasten Your Seatbelt"
+msgstr "안전벨트를 매세요"
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Yielding Steering"
+msgstr "핸들 양보 중"
+
 #: openpilot/selfdrive/ui/layouts/onboarding.py
 #: openpilot/system/ui/widgets/network.py
 msgid "Back"
@@ -499,6 +531,10 @@ msgstr "규제 정보"
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Relaxed"
 msgstr "편안한"
+
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Relaxed+"
+msgstr "더 편안한"
 
 #: openpilot/selfdrive/ui/widgets/prime.py
 msgid "Remote access"

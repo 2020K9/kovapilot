@@ -12,6 +12,8 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL, Priority, config_realtime_process
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.simple_kalman import KF1D
+from openpilot.kovapilot.longitudinal.radar_cut_in import RadarCutIn
+from openpilot.kovapilot.longitudinal.stopped_scc_lead import SCC_TRACK_ID, SccLead, without_scc
 
 
 # Default lead acceleration decay set to 50% at 1s
@@ -24,6 +26,15 @@ SPEED, ACCEL = 0, 1     # Kalman filter states enum
 V_EGO_STATIONARY = 4.   # no stationary object flag below this speed
 
 RADAR_TO_CAMERA = 1.52  # RADAR is ~ 1.5m ahead from center of mesh frame
+
+# KOVA: a radar point at or behind our front bumper (dRel below MATCH_MIN_DREL) is not an object ahead of us. When it is the best match
+# for the model lead, the model lead is used (as for a match that is not sane). Hyundai CAN-FD group 3 reports cars
+# driving beside us, and objects with a too long OBJECT_LENGTH, with their rear behind the bumper; opendbc clamps that
+# to dRel 0.0 (radar_interface.py) and keeps the point for the side lane checks. Matched to the model lead such a point
+# made false FCWs (2026-12-01 drive 000007c0: a car 3.2 m to the side twice, a lead the stock SCC saw 3.5-5.4 m ahead
+# once, all at dRel 0.0). The group 3 distance has 0.1 m steps; a rear exactly at the bumper can also come out as
+# 1.7e-16 m from float rounding, so anything below half a step counts as at the bumper.
+MATCH_MIN_DREL = 0.05  # m
 
 
 class KalmanParams:
@@ -122,6 +133,8 @@ def match_vision_to_track(v_ego: float, lead: capnp._DynamicStructReader, tracks
     return prob_d * prob_y * prob_v
 
   track = max(tracks.values(), key=prob)
+  if track.dRel < MATCH_MIN_DREL:
+    return None
 
   # if no 'sane' match is found return -1
   # stationary radar points can be false positives
@@ -151,7 +164,8 @@ def get_RadarState_from_vision(lead_msg: capnp._DynamicStructReader, v_ego: floa
 
 
 def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capnp._DynamicStructReader,
-             model_v_ego: float, lead_prob: float, low_speed_override: bool = True) -> dict[str, Any]:
+             model_v_ego: float, lead_prob: float, low_speed_override: bool = True, cut_in: Track | None = None,
+             scc_lead: SccLead | None = None, scc_track: Track | None = None) -> dict[str, Any]:
   # Determine leads, this is where the essential logic happens
   if len(tracks) > 0 and ready and lead_prob > .5:
     track = match_vision_to_track(v_ego, lead_msg, tracks)
@@ -163,6 +177,19 @@ def get_lead(v_ego: float, ready: bool, tracks: dict[int, Track], lead_msg: capn
     lead_dict = track.get_RadarState(lead_prob)
   elif (track is None) and ready and (lead_prob > .5):
     lead_dict = get_RadarState_from_vision(lead_msg, v_ego, model_v_ego, lead_prob)
+
+  # KOVA kova_sccport_1206 C (janpoo 12/06 13:29:52): without a lead matched to a radar track (a vision-only lead or none) the stock
+  # camera SCC point leads when it agrees with the model lead (a) or stands where the model sees a car closing in (c, then held: d)
+  # (kovapilot/longitudinal/stopped_scc_lead.py SccLead). The cut-in and the low speed tracks below as before (they never see it).
+  # KOVA: 레이더로 맞춘 앞차가 없을 때만 순정 SCC 물체를 카메라와 맞으면(a) 또는 서 있는데 카메라가 다가오는 차로 보면(c, 쥠 d) 앞차로.
+  if scc_lead is not None and ready:
+    scc = scc_lead.lead_one(scc_track, lead_msg, v_ego, radar_lead=track is not None)
+    if scc is not None:
+      lead_dict = scc.get_RadarState(lead_prob)
+
+  # KOVA: a radar track entering our path from a side lane (radar_cut_in.py) leads before the model reports it
+  if cut_in is not None and ((not lead_dict["present"]) or cut_in.dRel < lead_dict["dRel"]):
+    lead_dict = cut_in.get_RadarState()
 
   if low_speed_override:
     low_speed_tracks = [c for c in tracks.values() if c.potential_low_speed_lead(v_ego)]
@@ -190,6 +217,8 @@ class RadarD:
     self.radar_state_valid = False
 
     self.ready = False
+    self.cut_in = RadarCutIn()
+    self.scc_lead = SccLead()  # KOVA kova_sccport_1206 C
 
   def update(self, sm: messaging.SubMaster, rr: car.RadarData):
     self.ready = sm.seen['modelV2']
@@ -238,8 +267,21 @@ class RadarD:
         else:
           self.lead_prob_filters[i].update(lead_prob)
 
-      self.radar_state.leadOne = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True)
-      self.radar_state.leadTwo = get_lead(self.v_ego, self.ready, self.tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+      # KOVA kova_sccport_1206 C: the stock camera SCC point (opendbc hyundai radar_interface.py SCC_TRACK_ID) leads only through
+      # SccLead; the model match, the cut-in, the low speed lead and the ordinary leadTwo run on the tracks without it, as before
+      tracks = without_scc(self.tracks)
+      scc_track = self.tracks.get(SCC_TRACK_ID)
+      cut_in_id = self.cut_in.update(sm.logMonoTime["modelV2"] * 1e-9, tracks, sm["modelV2"], self.v_ego, rr.errors) if self.ready else None
+      lead_one = get_lead(self.v_ego, self.ready, tracks, leads_v3[0], model_v_ego, self.lead_prob_filters[0].x, low_speed_override=True,
+                          cut_in=tracks.get(cut_in_id) if cut_in_id is not None else None, scc_lead=self.scc_lead, scc_track=scc_track)
+      lead_two = get_lead(self.v_ego, self.ready, tracks, leads_v3[1], model_v_ego, self.lead_prob_filters[1].x, low_speed_override=False)
+      # KOVA kova_sccport_1206 C b: the SCC point the model lead supports, nearer than leadOne, is leadTwo unless leadTwo is nearer
+      # KOVA: 카메라가 받쳐 주는 순정 SCC 물체가 첫째 앞차보다 1 m 넘게 가까우면 둘째 앞차(더 가까운 둘째 앞차는 그대로).
+      if self.ready and self.scc_lead.lead_two(scc_track, leads_v3[0], lead_one) and \
+         (not lead_two['present'] or scc_track.dRel < lead_two['dRel']):
+        lead_two = scc_track.get_RadarState(self.lead_prob_filters[1].x)
+      self.radar_state.leadOne = lead_one
+      self.radar_state.leadTwo = lead_two
 
   def publish(self, pm: messaging.PubMaster):
     assert self.radar_state is not None

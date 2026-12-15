@@ -61,6 +61,9 @@ def host():
 
 class TestAthenadMethods(OpenpilotTestCase):
   def setup_method(self):
+    original_policy = athenad.route_upload_enabled
+    athenad.route_upload_enabled = lambda: True
+    self.addCleanup(setattr, athenad, "route_upload_enabled", original_policy)
     self.enterContext(mock.patch.object(athenad, "Api", MockApi))
     self.default_params = {
       "DongleId": "0000000000000000",

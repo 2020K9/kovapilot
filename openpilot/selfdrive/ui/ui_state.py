@@ -7,6 +7,11 @@ from openpilot.cereal import messaging, log
 from opendbc.car.structs import car
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.params import Params
+from openpilot.kovapilot.config.longitudinal_personality import FOUR_GAP_LEVELS, FOUR_LEVEL_CAR_PARAM, GAP_LEVELS, \
+  get_longitudinal_personality
+from openpilot.kovapilot.display.brightness import DEFAULT_SETTINGS as DEFAULT_DISPLAY_BRIGHTNESS, load_display_brightness, onroad_brightness
+from openpilot.kovapilot.display.screen_mode import DEFAULT_SCREEN_MODE, load_screen_mode
+from openpilot.kovapilot.display.navigation_off import navigation_enabled  # KOVA kova_navoff_1211: 길 안내 스위치(꺼 둠)
 from openpilot.common.realtime import drop_realtime
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.lib.prime_state import PrimeState
@@ -84,6 +89,8 @@ class UIState:
 
     # UI Status tracking
     self.status: UIStatus = UIStatus.DISENGAGED
+    # openpilot steers while not engaged (always-on steering, steering.always_on)
+    self.lateral_only: bool = False
     self._started_frame: int = 0
     self.started_time: float = 0.0
     self._engaged_prev: bool = False
@@ -94,7 +101,9 @@ class UIState:
     self.initial_cruise_speed: int = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.is_release = self.params.get_bool("IsReleaseBranch")
     self.always_on_dm: bool = self.params.get_bool("AlwaysOnDM")
-    self.navigation_enabled: bool = self.params.get_bool("NavigationEnabled")
+    # KOVA kova_navoff_1211 (janpoo 12/11 14:31:13 '그냥 콤마에서 길안내를 꺼두자. 지우진 말고 쓰지 않게.'): route guidance follows
+    # the KOVA switch (off: false also with NavigationEnabled 1). KOVA: 길 안내는 KOVA 스위치를 따름(꺼 둠 — NavigationEnabled 1 이어도 거짓).
+    self.navigation_enabled: bool = navigation_enabled(self.params)
     self.nav_destination_set: bool = self.params.get("NavDestination") is not None
     self.chestnut_present: bool = False
     self.chestnut_compiled: bool = chestnut_compiled()
@@ -113,9 +122,12 @@ class UIState:
     self.personality: log.LongitudinalPersonality = log.LongitudinalPersonality.standard
     self.has_longitudinal_control: bool = False
     self.personality_param: int = log.LongitudinalPersonality.standard
+    self.personality_levels_param: int = GAP_LEVELS  # offroad: distance levels remembered for this car
     self.is_body: bool | None = False
     self.CP: car.CarParams | None = None
     self.light_sensor: float = -1.0
+    self.display_brightness = DEFAULT_DISPLAY_BRIGHTNESS
+    self.screen_mode: int = DEFAULT_SCREEN_MODE  # display.onroad_screen_mode: 0 driving view, 1 clock
 
     self._params_thread: threading.Thread | None = None
 
@@ -136,6 +148,13 @@ class UIState:
   @property
   def engaged(self) -> bool:
     return self.started and self.sm["selfdriveState"].enabled
+
+  @property
+  def personality_levels(self) -> int:
+    """Distance levels of this car: four once it reported its own cruise gap level 4, else three."""
+    if self.started and self.sm["selfdriveState"].personalityLevels == FOUR_GAP_LEVELS:
+      return FOUR_GAP_LEVELS
+    return self.personality_levels_param
 
   def is_onroad(self) -> bool:
     return self.started
@@ -204,6 +223,7 @@ class UIState:
         self.status = UIStatus.OVERRIDE
       else:
         self.status = UIStatus.ENGAGED if ss.enabled else UIStatus.DISENGAGED
+      self.lateral_only = not ss.enabled and self.sm["carControl"].latActive
 
     # Check for engagement state changes
     if self.engaged != self._engaged_prev:
@@ -214,6 +234,7 @@ class UIState:
     # Handle onroad/offroad transition
     if self.started != self._started_prev or self.sm.frame == 1:
       self.status = UIStatus.DISENGAGED
+      self.lateral_only = False
       if self.started:
         self._started_frame = self.sm.frame
         self.started_time = time.monotonic()
@@ -262,8 +283,12 @@ class UIState:
     self.is_metric = self.params.get_bool("IsMetric")
     self.initial_cruise_speed = self.params.get("InitialCruiseSpeedKph", return_default=True)
     self.always_on_dm = self.params.get_bool("AlwaysOnDM")
-    self.personality_param = self.params.get("LongitudinalPersonality", return_default=True)
-    self.navigation_enabled = self.params.get_bool("NavigationEnabled")
+    self.personality_param = get_longitudinal_personality(self.params)
+    four = self.CP is not None and bool(self.CP.carFingerprint) and self.params.get(FOUR_LEVEL_CAR_PARAM) == self.CP.carFingerprint
+    self.personality_levels_param = FOUR_GAP_LEVELS if four else GAP_LEVELS
+    self.display_brightness = load_display_brightness(self.params)
+    self.screen_mode = load_screen_mode(self.params)
+    self.navigation_enabled = navigation_enabled(self.params)  # KOVA kova_navoff_1211: 길 안내 스위치(꺼 둠)
     self.nav_destination_set = self.params.get("NavDestination") is not None
     self.chestnut_active = self.params.get("ChestnutActive")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
@@ -368,6 +393,9 @@ class Device:
       clipped_brightness = float(np.interp(clipped_brightness, [0, 1], [BRIGHTNESS_MIN, 100]))
 
     brightness = self._brightness_filter.update(clipped_brightness)
+    brightness = onroad_brightness(brightness, ui_state.display_brightness, onroad=ui_state.started, auto_valid=ui_state.light_sensor >= 0,
+                                   alert_active=ui_state.sm["selfdriveState"].alertSize != log.SelfdriveState.AlertSize.none,
+                                   auto_min=BRIGHTNESS_MIN)
     gui_app.set_dim(1 - brightness / BACKLIGHT_MIN)
     brightness = round(max(brightness, BACKLIGHT_MIN))
     if not self._awake:

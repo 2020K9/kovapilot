@@ -5,6 +5,7 @@ from opendbc.car.car_helpers import interfaces
 from opendbc.car.interfaces import MAX_CTRL_SPEED
 from opendbc.car.toyota.values import ToyotaFlags
 
+from openpilot.kovapilot.engagement.driver_condition import driver_condition_events
 from openpilot.selfdrive.selfdrived.events import Events
 
 ButtonType = structs.CarState.ButtonEvent.Type
@@ -22,11 +23,14 @@ class CarEvents:
     self.no_steer_warning = False
     self.silent_steer_warning = True
 
-  def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl):
+  def update(self, CS: car.CarState, CS_prev: car.CarState, CC: car.CarControl, steering_engaged: bool = False,
+             cruise_engaged: bool = False):
+    """steering_engaged: openpilot engaged or KOVA always-on lateral on; cruise_engaged: openpilot engaged (both pick the
+    belt and door events, kovapilot/engagement/driver_condition.py)."""
     if self.CP.brand in ('body', 'mock'):
       return Events()
 
-    events = self.create_common_events(CS, CS_prev)
+    events = self.create_common_events(CS, CS_prev, steering_engaged, cruise_engaged)
 
     if self.CP.brand == 'chrysler':
       # Low speed steer alert hysteresis logic
@@ -93,7 +97,8 @@ class CarEvents:
 
     return events
 
-  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState):
+  def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState, steering_engaged: bool = False,
+                           cruise_engaged: bool = False):
     events = Events()
 
     CI = interfaces[self.CP.carFingerprint]
@@ -103,10 +108,10 @@ class CarEvents:
     # so only use it for cancel when running openpilot longitudinal
     allow_button_cancel = self.CP.brand != 'hyundai'
 
-    if CS.doorOpen:
-      events.add(EventName.doorOpen)
-    if CS.seatbeltUnlatched:
-      events.add(EventName.seatbeltNotLatched)
+    # KOVA: the driver's door and belt are a driver condition, driving with openpilot steering only a warning (janpoo 11/30),
+    # the belt with cruise engaged in Drive also standing still (janpoo 12/01 12:52)
+    for name in driver_condition_events(CS, steering_engaged, cruise_engaged):
+      events.add(name)
     if CS.gearShifter != GearShifter.drive and CS.gearShifter not in CI.DRIVABLE_GEARS:
       events.add(EventName.wrongGear)
     if CS.gearShifter == GearShifter.reverse:

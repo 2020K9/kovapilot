@@ -16,7 +16,14 @@ COMMA_HARDWARE = os.path.isfile('/AGNOS')
 
 SCons.Warnings.warningAsException(True)
 
-Decider('MD5-timestamp')
+# KOVA: decide by file content only, never by the file time. The comma has no RTC: every boot starts at the same
+# clock (2026-10-12 16:36, kova_pandaflash_1201), so a changed file can have the same second as its recorded build.
+# With 'MD5-timestamp' scons then kept the recorded signature: the new panda main.o was taken as unchanged, main.elf
+# and panda_h7.bin.signed were not rebuilt (or the old ones came back from the cache), and pandad did not flash the panda.
+# max_drift -1: never reuse a recorded signature of an old file either (the default 2 days does once the clock is right).
+# Worker, nothing changed, --minimal: one scons run 1.10 s -> 1.74 s.
+Decider('content')
+SetOption('max_drift', -1)
 
 SetOption('num_jobs', max(1, int(os.cpu_count()/(1 if "CI" in os.environ else 2))))
 
@@ -273,6 +280,9 @@ SConscript(['panda/SConscript'])
 
 # Build rednose library
 SConscript(['rednose_repo/rednose/SConscript'])
+
+# KOVA kova_cpu50impl_1202: C loops for the opendbc CAN parser and packer (opendbc_repo/opendbc/can/can_native_pyx.pyx)
+SConscript(['opendbc_repo/opendbc/can/SConscript'])
 
 # Build system services
 SConscript([
