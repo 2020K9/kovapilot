@@ -90,6 +90,8 @@
         "risk": {"enum": ["display", "behavior", "control"]},
         "applyPolicy": {"enum": ["immediate", "offroad", "parked", "restart"]},
         "savePolicy": {"enum": ["legacy", "anytime", "parked"]},
+        "applyTiming": {"enum": ["immediate", "reboot"], "description": "kova_kovaweb_1216: when a value saved from kovaweb takes effect - immediate (its readers take it while running) or reboot (reserved, put in place at the next boot); not in the KovaLink document"},
+        "immediateValues": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number"}, "description": "kova_kovaweb_1216: values of a reboot setting that take effect at once (its off value where its readers stop at once)"},
         "availability": {"enum": ["available", "pendingConsumer", "unsupported"]},
         "requiredCapabilities": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
         "statusTitle": {"$ref": "#/$defs/localizedText", "description": "Title of the setting's KovaLink status row (runtimeStates); the title when absent"},

@@ -13,8 +13,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from openpilot.kovapilot.config.kova_params import (KovaParamsApplyPolicyError, KovaParamsRevisionConflict, KovaParamsValidationError,
-                                                   bundled_setting)
+from openpilot.kovapilot.config.kova_params import (WEB_ONLY_FIELDS, KovaParamsApplyPolicyError, KovaParamsRevisionConflict,
+                                                   KovaParamsValidationError, bundled_setting)
 
 KEY = "software.auto_update"
 PARAM = "DisableUpdates"
@@ -110,6 +110,8 @@ class AutoUpdate:
     # Params DisableUpdates inverted (its storage), read and written here
     value = int(self.enabled())
     item = bundled_setting(KEY)
+    for field in WEB_ONLY_FIELDS:  # KOVA kova_kovaweb_1216: KovaLink's document stays as it was
+      item.pop(field, None)
     item.update(value=value, appliedValue=value, applyState="applied", access="readWrite" if authorized else "readOnly",
                 applyStatus="available")
     # Downloaded and run from the next start (null: none); same as GET /v1/git/status.

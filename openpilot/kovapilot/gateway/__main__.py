@@ -128,6 +128,8 @@ def main() -> None:
   # conditions and the openpilot longitudinal capability all take them from there (kova_settingsapply2_1203 (바))
   session_car_params = SessionCarParams(lambda: device_state_params.get("CarParams"))
   vehicle_params = SessionParams(device_state_params, session_car_params, is_offroad)
+  native_longitudinal = NativeLongitudinal(device_state_params, partial(vehicle_capability, vehicle_params),
+                                           telemetry.is_parked_and_disengaged)
   app = create_app(
     store, is_offroad,
     parked_provider=telemetry.is_parked_and_disengaged, applied_cruise_provider=telemetry.applied_cruise_sync,
@@ -135,8 +137,7 @@ def main() -> None:
     applied_nav_turn_provider=telemetry.applied_nav_turn_slowdown,
     dependency_conditions=partial(vehicle_dependency_conditions, vehicle_params),
     telemetry=telemetry, camera=CameraSignaling(device_state_params),
-    native_longitudinal=NativeLongitudinal(device_state_params, partial(vehicle_capability, vehicle_params),
-                                           telemetry.is_parked_and_disengaged),
+    native_longitudinal=native_longitudinal,
     git=GitRepository(BASEDIR, lambda: device_state_params.get("UpdaterState"),
                       maintenance_state=partial(link_switch.current_state, BASEDIR),
                       # Any vehicle state (janpoo6427 2026-11-30); the app asks
@@ -177,6 +178,9 @@ def main() -> None:
     # owner registration with the comma-screen code (kovaweb/pairing.py): add, or recovery (every old owner and session ends)
     from openpilot.kovapilot.gateway.kovaweb.pairing import owner_part
     web_parts.append(owner_part(owner_pairing, pairing_stop if owner_pairing is not None else None, lan[0].registry))
+    # device settings, any vehicle state: immediate or reserved for the next boot (kovaweb/settings.py, [전달 ①])
+    from openpilot.kovapilot.gateway.kovaweb.settings import settings_part
+    web_parts.append(settings_part(store, native=native_longitudinal, auto_update=auto_update))
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
                              device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None

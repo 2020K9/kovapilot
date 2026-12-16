@@ -98,6 +98,15 @@ CATALOG_PATH = Path(__file__).with_name("kova_params.json")
 # with "storage" is kept outside the KovaParams store (a stock Params key the gateway reads and writes: openpilot
 # longitudinal, automatic updates); every other one is a KovaParams value.
 OFF_NONE = "none"  # offValue of a choice that is never off (display settings)
+# KOVA kova_kovaweb_1216 (janpoo 12/16 09:06 '설정의 특정에 따라 재부팅 후 적용 즉시적용만 구분', 09:16 plan 4 '실시간 적용이 검증된 항목만
+# 즉시 반영하며 그 외에는 다음 부팅의 후보 값으로 원자적으로 저장'): when a value saved from kovaweb takes effect. immediate: saved as the value,
+# its readers take it while running. reboot: saved as the reserved value (KovaParams "pending", the same file and revision), put in
+# place once, all together, at the next boot (initialize_storage, before the manager starts any reader); immediateValues of a
+# reboot setting (its off value where the readers stop at once) are saved as the value. Saving never restarts anything.
+# KOVA: 즉시 = 값으로 저장, 재부팅 후 = 예약값(같은 파일·revision) → 다음 부팅 때 한 번에.
+APPLY_TIMINGS = ("immediate", "reboot")
+WEB_ONLY_FIELDS = ("applyTiming", "immediateValues")  # not in the KovaLink document (its JSON stays as it was)
+PENDING = "pending"
 # the risks a KovaLink client on the same Wi-Fi may save (gateway app.py LOCAL_NETWORK_WRITE_RISKS; the settings import
 # takes the same, kova_settingsfix_1204)
 APP_WRITE_RISKS = frozenset(("display", "comfort", "behavior", "control"))
@@ -186,6 +195,11 @@ class ParamsKovaParamsBackend:
   def has_saved_settings(self) -> bool:
     return Path(self._params.get_param_path(KOVA_PARAMS_KEY)).exists()
 
+  def put_storage(self, setting: dict[str, Any], value: Any) -> None:
+    """KOVA kova_kovaweb_1216: a reserved value of a setting kept in a stock Params key, put there at boot."""
+    storage = setting["storage"]
+    self._params.put_bool(storage["param"], (value == 0) if storage.get("inverted", False) else (value == 1), block=True)
+
 
 def load_bundled_catalog() -> dict[str, Any]:
   with CATALOG_PATH.open(encoding="utf-8") as catalog_file:
@@ -212,6 +226,12 @@ def _validate_bundled_definition(catalog: dict[str, Any]) -> None:
       raise KovaParamsValidationError(f"bundled setting {key} has conditions and needs an off value")
     if not isinstance(setting.get("readers"), list) or not setting["readers"]:
       raise KovaParamsValidationError(f"bundled setting {key} needs the modules that read it (readers)")
+    # KOVA kova_kovaweb_1216: every setting says when a saved value takes effect; what needs the next start or Park is reboot
+    timing = setting.get("applyTiming")
+    if timing not in APPLY_TIMINGS:
+      raise KovaParamsValidationError(f"bundled setting {key} needs applyTiming immediate or reboot")
+    if timing == "immediate" and (setting["applyPolicy"] != "immediate" or setting.get("savePolicy", "legacy") == "parked"):
+      raise KovaParamsValidationError(f"bundled setting {key} is not applied at once, its applyTiming is reboot")
 
 
 def _validate_localized_text(value: Any, locales: set[str], field: str) -> None:
@@ -398,6 +418,14 @@ def _validate_definition_fields(setting: dict[str, Any], locales: set[str]) -> N
     readers = setting["readers"]
     if not isinstance(readers, list) or any(not isinstance(r, str) or not r for r in readers) or len(set(readers)) != len(readers):
       raise KovaParamsValidationError(f"readers for {key} must be unique module names")
+  if "applyTiming" in setting and setting["applyTiming"] not in APPLY_TIMINGS:
+    raise KovaParamsValidationError(f"invalid applyTiming for {key}")
+  if "immediateValues" in setting:
+    values = setting["immediateValues"]
+    if setting.get("applyTiming") != "reboot" or not isinstance(values, list) or not values or len({(type(v), v) for v in values}) != len(values):
+      raise KovaParamsValidationError(f"immediateValues for {key} need applyTiming reboot and unique values")
+    for value in values:
+      _validate_value(setting, value)
 
 
 def _validate_bundles(catalog: dict[str, Any], group_ids: set[str], locales: set[str]) -> None:
@@ -483,6 +511,8 @@ class KovaParamsStore:
     validate_catalog(self._catalog)
     # the values this store keeps: every setting without a storage of its own (kova_settingsfix_1204)
     self._settings = {setting["key"]: setting for setting in kova_params_settings(self._catalog)}
+    # KOVA kova_kovaweb_1216: every setting of the definition (a reserved value may be one with a storage of its own)
+    self._all = {setting["key"]: setting for setting in self._catalog["settings"]}
     self._lock = RLock()
 
   def _default_state(self) -> dict[str, Any]:
@@ -505,7 +535,26 @@ class KovaParamsStore:
       state = {**state, "values": values}
     if type(revision) is not int or revision < 0 or not isinstance(values, dict) or not set(values).issubset(self._settings):
       raise KovaParamsValidationError("stored KovaParams has an invalid revision or value set")
-    return deepcopy(state)
+    state = deepcopy(state)
+    if PENDING in state:
+      state[PENDING] = self._valid_pending(state[PENDING])
+    return state
+
+  def _valid_pending(self, pending: Any) -> dict[str, Any]:
+    """KOVA kova_kovaweb_1216: the reserved values that are still valid (an unknown key or a bad value is never applied)."""
+    if not isinstance(pending, dict):
+      return {}
+    kept = {}
+    for key, value in pending.items():
+      setting = self._all.get(key)
+      if setting is None or setting.get("access") != "readWrite":
+        continue
+      try:
+        _validate_value(setting, value)
+      except KovaParamsValidationError:
+        continue
+      kept[key] = value
+    return kept
 
   def _stored_retired_keys(self) -> bool:
     state = self._backend.get(KOVA_PARAMS_KEY)
@@ -513,7 +562,11 @@ class KovaParamsStore:
     return isinstance(values, dict) and not RETIRED_KEYS.isdisjoint(values)
 
   def initialize_storage(self) -> None:
-    """Persist numeric settings before the manager starts their consumers."""
+    """Persist numeric settings before the manager starts their consumers.
+
+    KOVA kova_kovaweb_1216: also the boot hook of the reserved values (applyTiming reboot): they become the values here, all in
+    one write with the next revision, before any reader starts (manager_init calls this once per boot); a reserved value of a
+    setting with its own storage goes to its stock Params key."""
     with self._lock:
       state = self._read_state()
       changed = state is None or self._stored_retired_keys()
@@ -522,6 +575,15 @@ class KovaParamsStore:
           raise KovaParamsValidationError("stored KovaParams could not be decoded")
         state = {"schemaVersion": self._catalog["schemaVersion"], "revision": 0, "values": {}}
       values = state["values"]
+      pending = state.pop(PENDING, None)
+      if pending is not None:
+        changed = True
+        state["revision"] += 1
+        for key, value in pending.items():
+          if key in self._settings:
+            values[key] = value
+          elif hasattr(self._backend, "put_storage"):
+            self._backend.put_storage(self._all[key], value)
       for key, setting in self._settings.items():
         value = values.get(key, setting["defaultValue"])
         saved_camera = values.get(CAMERA_PROFILE_KEY)
@@ -569,7 +631,82 @@ class KovaParamsStore:
       for setting in document["settings"]:
         setting["value"] = state["values"][setting["key"]]
         setting["applyStatus"] = setting["availability"]
+        for field in WEB_ONLY_FIELDS:  # KOVA kova_kovaweb_1216: KovaLink's document stays as it was
+          setting.pop(field, None)
       return document
+
+  # ---- KOVA kova_kovaweb_1216: kovaweb saves (no vehicle condition; reboot settings reserved) ----
+  def web_state(self) -> dict[str, Any]:
+    """revision, values and the reserved values (pending) as saved now."""
+    with self._lock:
+      state = self._load_state()
+      return {"revision": state["revision"], "values": state["values"], PENDING: dict(state.get(PENDING) or {})}
+
+  def pending(self) -> dict[str, Any]:
+    return self.web_state()[PENDING]
+
+  def _web_setting(self, key: str, value: Any) -> dict[str, Any]:
+    setting = self._all.get(key)
+    if setting is None:
+      raise KovaParamsValidationError(f"unknown setting: {key}")
+    if setting["access"] != "readWrite":
+      raise KovaParamsReadOnlyError(f"setting is read-only: {key}")
+    _validate_value(setting, value)
+    return setting
+
+  def _write(self, expected_revision: int, change) -> dict[str, Any]:
+    if type(expected_revision) is not int or expected_revision < 0:
+      raise KovaParamsValidationError("expected_revision must be a non-negative integer")
+    with self._lock:
+      state = self._load_state()
+      if state["revision"] != expected_revision:
+        raise KovaParamsRevisionConflict(f"revision conflict: expected {expected_revision}, current {state['revision']}")
+      pending = dict(state.get(PENDING) or {})
+      change(state, pending)
+      if pending:
+        state[PENDING] = pending
+      else:
+        state.pop(PENDING, None)
+      state["revision"] += 1
+      self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      return self.web_state()
+
+  def save_now(self, key: str, value: Any, expected_revision: int) -> dict[str, Any]:
+    """An immediate value (or an immediateValue of a reboot setting): the value, a reservation of the key goes."""
+    setting = self._web_setting(key, value)
+    if key not in self._settings:
+      raise KovaParamsValidationError(f"{key} is kept by its owner, not here")
+    if setting.get("applyTiming") == "reboot" and value not in setting.get("immediateValues", ()):
+      raise KovaParamsApplyPolicyError(f"{key} takes effect after a reboot; reserve it")
+
+    def change(state, pending):
+      state["values"][key] = value
+      pending.pop(key, None)
+    return self._write(expected_revision, change)
+
+  def reserve(self, key: str, value: Any, expected_revision: int, *, current: Any = None) -> dict[str, Any]:
+    """A reboot value: reserved for the next boot; the value in effect now (current for a setting kept elsewhere) is kept, and
+    reserving the value already in effect drops the reservation."""
+    setting = self._web_setting(key, value)
+    if setting.get("applyTiming", "reboot") != "reboot":
+      raise KovaParamsApplyPolicyError(f"{key} takes effect at once; save it")
+
+    def change(state, pending):
+      now = state["values"][key] if key in self._settings else current
+      if value == now:
+        pending.pop(key, None)
+      else:
+        pending[key] = value
+    return self._write(expected_revision, change)
+
+  def cancel_reserved(self, key: str, expected_revision: int) -> dict[str, Any]:
+    if key not in self._all:
+      raise KovaParamsValidationError(f"unknown setting: {key}")
+    return self._write(expected_revision, lambda state, pending: pending.pop(key, None))
+
+  def touch(self, expected_revision: int) -> dict[str, Any]:
+    """The next revision with nothing else changed (a setting kept elsewhere was saved: open pages read again)."""
+    return self._write(expected_revision, lambda state, pending: None)
 
   def update(self, key: str, value: Any, expected_revision: int, *, is_offroad: bool, is_parked: bool = False,
              allowed_risks: frozenset[str] | None = None) -> dict[str, Any]:

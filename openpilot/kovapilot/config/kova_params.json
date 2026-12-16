@@ -188,6 +188,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
       "savePolicy": "anytime",
       "availability": "available",
       "requiredCapabilities": ["alwaysSteering"]
@@ -231,6 +232,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -269,6 +271,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -307,6 +310,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -335,6 +339,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -365,6 +370,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -397,6 +403,8 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
+      "immediateValues": [0],
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -423,6 +431,8 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
+      "immediateValues": [0],
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -450,6 +460,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -481,6 +492,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -508,6 +520,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -536,6 +549,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -567,6 +581,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -592,6 +607,7 @@
       "access": "readWrite",
       "risk": "display",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -618,6 +634,7 @@
       "access": "readWrite",
       "risk": "display",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -642,6 +659,7 @@
       "access": "readWrite",
       "risk": "display",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -670,6 +688,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -697,6 +716,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -724,6 +744,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -752,6 +773,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -775,6 +797,7 @@
       "access": "readWrite",
       "risk": "behavior",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -803,6 +826,7 @@
       "access": "readWrite",
       "risk": "behavior",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -833,6 +857,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -910,6 +935,7 @@
       "access": "readWrite",
       "risk": "behavior",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     },
@@ -934,6 +960,7 @@
       "access": "readWrite",
       "risk": "control",
       "applyPolicy": "restart",
+      "applyTiming": "reboot",
       "savePolicy": "parked",
       "availability": "available"
     },
@@ -958,6 +985,7 @@
       "access": "readWrite",
       "risk": "behavior",
       "applyPolicy": "immediate",
+      "applyTiming": "immediate",
       "savePolicy": "anytime",
       "availability": "available"
     }

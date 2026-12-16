@@ -1,5 +1,5 @@
 from openpilot.kovapilot.config import setting_conditions
-from openpilot.kovapilot.config.kova_params import KovaParamsApplyPolicyError, KovaParamsRevisionConflict, bundled_setting
+from openpilot.kovapilot.config.kova_params import WEB_ONLY_FIELDS, KovaParamsApplyPolicyError, KovaParamsRevisionConflict, bundled_setting
 
 KEY = "cruise.openpilot_longitudinal"
 PARAM = "AlphaLongitudinalEnabled"
@@ -18,6 +18,8 @@ class NativeLongitudinal:
     requested = int(self.params.get_bool(PARAM))
     status = "unsupported" if supported is False else "available"
     item = bundled_setting(KEY)
+    for field in WEB_ONLY_FIELDS:  # KOVA kova_kovaweb_1216: KovaLink's document stays as it was
+      item.pop(field, None)
     item.update(value=requested, access="readWrite" if supported else "readOnly", availability=status, applyStatus=status)
     if supported:
       item["savePolicy"] = "parked"
