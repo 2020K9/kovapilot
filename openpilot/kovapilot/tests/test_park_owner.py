@@ -79,7 +79,7 @@ def test_local_display_approval_and_revoke(gear):
     application.gui_app.width = width
     renderer.measure_text_ex.return_value.x = 180
     renderer.Vector2.side_effect = lambda x, y: NS(x=x, y=y)
-    with patch.dict(sys.modules, {'pyray': renderer, 'openpilot.system.ui.lib.application': application}):
+    with patch.dict(sys.modules, {'raylib_nb': renderer, 'openpilot.system.ui.lib.application': application}):
       PairingDisplay().render(ui, NOW, False)
     assert renderer.draw_text_ex.call_count
     renderer.reset_mock()
