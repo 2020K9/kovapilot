@@ -60,7 +60,10 @@ class WebSettings:
         continue
       item["reserved"] = state["pending"].get(key)
       items.append(item)
-    return {"revision": state["revision"], "groups": catalog["groups"], "settings": items}
+    # KOVA kova_kovaweb_1216_fix1 (고침 4): a boot apply of reserved values that did not finish (None: none; 'mixed': a stock key
+    # holds its new value beside the old KovaParams until the next boot)
+    return {"revision": state["revision"], "groups": catalog["groups"], "settings": items,
+            "reservedApply": self.store.apply_problem()}
 
   def _setting(self, key):
     for setting in self.store.catalog()["settings"]:

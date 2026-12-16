@@ -6,6 +6,7 @@ import contextlib
 from copy import deepcopy
 import json
 import math
+import os
 from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol
@@ -108,6 +109,10 @@ OFF_NONE = "none"  # offValue of a choice that is never off (display settings)
 APPLY_TIMINGS = ("immediate", "reboot")
 WEB_ONLY_FIELDS = ("applyTiming", "immediateValues")  # not in the KovaLink document (its JSON stays as it was)
 PENDING = "pending"
+# KOVA kova_kovaweb_1216_fix1 (고침 4): the journal of a boot apply of reserved values kept in stock Params keys (a file next to
+# the Params folder, written at once - no new stock Params key), and the KovaParams field naming the journal an apply finished.
+APPLY_JOURNAL = "kova_params_apply.json"
+APPLIED = "appliedJournal"
 # the risks a KovaLink client on the same Wi-Fi may save (gateway app.py LOCAL_NETWORK_WRITE_RISKS; the settings import
 # takes the same, kova_settingsfix_1204)
 APP_WRITE_RISKS = frozenset(("display", "comfort", "behavior", "control"))
@@ -171,6 +176,46 @@ class KovaParamsReadOnlyError(KovaParamsError):
   pass
 
 
+class KovaParamsApplyFailed(KovaParamsError):
+  """KOVA kova_kovaweb_1216_fix1: the reserved values were not applied at this boot (put back, kept for the next one) - or, when
+  putting back failed too, a stock key and KovaParams disagree until the next boot (unresolved: apply_problem)."""
+
+
+def _fsync_dir(path: Path) -> None:
+  with contextlib.suppress(OSError):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+      os.fsync(fd)
+    finally:
+      os.close(fd)
+
+
+def _write_journal(path: Path, value: dict[str, Any]) -> None:
+  """At once: a temporary file synced, then renamed over the journal."""
+  tmp = path.with_name(f".{path.name}.tmp")
+  with open(tmp, "w", encoding="utf-8") as f:
+    json.dump(value, f, sort_keys=True)
+    f.flush()
+    os.fsync(f.fileno())
+  os.replace(tmp, path)
+  _fsync_dir(path.parent)
+
+
+def _read_journal(path: Path) -> dict[str, Any] | None:
+  try:
+    value = json.loads(path.read_text(encoding="utf-8"))
+  except FileNotFoundError:
+    return None
+  except (OSError, ValueError):
+    return {"broken": True}
+  return value if isinstance(value, dict) and isinstance(value.get("stock"), dict) else {"broken": True}
+
+
+def _remove_journal(path: Path) -> None:
+  path.unlink(missing_ok=True)
+  _fsync_dir(path.parent)
+
+
 class KovaParamsBackend(Protocol):
   def get(self, key: str) -> Any: ...
   def put(self, key: str, value: Any, block: bool = False) -> None: ...
@@ -200,6 +245,16 @@ class ParamsKovaParamsBackend:
     """KOVA kova_kovaweb_1216: a reserved value of a setting kept in a stock Params key, put there at boot."""
     storage = setting["storage"]
     self._params.put_bool(storage["param"], (value == 0) if storage.get("inverted", False) else (value == 1), block=True)
+
+  def get_storage(self, setting: dict[str, Any]) -> int:
+    """KOVA kova_kovaweb_1216_fix1: the value in effect in a setting's stock Params key (what its reader - card - sees)."""
+    storage = setting["storage"]
+    stored = bool(self._params.get_bool(storage["param"]))
+    return int(not stored) if storage.get("inverted", False) else int(stored)
+
+  def journal_path(self) -> Path:
+    """KOVA kova_kovaweb_1216_fix1: the boot apply journal, next to the Params folder (/data/params)."""
+    return Path(self._params.get_param_path(KOVA_PARAMS_KEY)).parent.parent / APPLY_JOURNAL
 
 
 def load_bundled_catalog() -> dict[str, Any]:
@@ -562,13 +617,28 @@ class KovaParamsStore:
     values = state.get("values") if isinstance(state, dict) else None
     return isinstance(values, dict) and not RETIRED_KEYS.isdisjoint(values)
 
+  def _journal(self) -> Path | None:
+    path = getattr(self._backend, "journal_path", None)
+    return path() if callable(path) else None
+
   def initialize_storage(self) -> None:
     """Persist numeric settings before the manager starts their consumers.
 
     KOVA kova_kovaweb_1216: also the boot hook of the reserved values (applyTiming reboot): they become the values here, all in
     one write with the next revision, before any reader starts (manager_init calls this once per boot); a reserved value of a
-    setting with its own storage goes to its stock Params key."""
+    setting with its own storage goes to its stock Params key.
+    KOVA kova_kovaweb_1216_fix1 (고침 4, 비서실장님 12/16 재현): the readers that start after this see one bundle - all old
+    values or all new ones. Everything is worked out and checked first (no write). A reserved value of a stock key is written
+    behind a journal (its old and new value, written at once before the first stock write); then the stock keys, then
+    KovaParams (the next revision, no pending, the journal's id), then the journal goes. A failed write puts the stock keys back
+    to their old values - KovaParams and its pending as they were, the next boot tries again - and raises
+    KovaParamsApplyFailed (manager_init logs it and goes on, unchanged). A journal an earlier boot left (it stopped in the
+    middle) is finished first: its old values are the ones put back. Unresolved: when putting back fails too, a stock key
+    keeps its new value beside the old KovaParams until the next boot (the journal stays; apply_problem() and the log say so).
+    KOVA: 예약 반영 = 검사 먼저 → 일지 → 순정 키 → KovaParams → 일지 지움 · 실패면 옛 값으로 · 되돌리기도 실패면 미해결(표시)."""
     with self._lock:
+      journal = self._journal()
+      left = _read_journal(journal) if journal is not None else None
       state = self._read_state()
       changed = state is None or self._stored_retired_keys()
       if state is None:
@@ -576,7 +646,10 @@ class KovaParamsStore:
           raise KovaParamsValidationError("stored KovaParams could not be decoded")
         state = {"schemaVersion": self._catalog["schemaVersion"], "revision": 0, "values": {}}
       values = state["values"]
+      # an apply an earlier boot left unfinished: its old values are the ones to keep or go back to
+      unfinished = {} if left is None or left.get("broken") or state.get(APPLIED) == left.get("id") else left["stock"]
       pending = state.pop(PENDING, None)
+      stock = {}  # setting key -> the value its stock key gets
       if pending is not None:
         changed = True
         state["revision"] += 1
@@ -584,7 +657,10 @@ class KovaParamsStore:
           if key in self._settings:
             values[key] = value
           elif hasattr(self._backend, "put_storage"):
-            self._backend.put_storage(self._all[key], value)
+            stock[key] = value
+      for key, item in unfinished.items():  # no longer reserved: back to the value before that apply
+        if key not in stock and key in self._all and isinstance(item, dict) and item.get("old") is not None:
+          stock[key] = item["old"]
       for key, setting in self._settings.items():
         value = values.get(key, setting["defaultValue"])
         saved_camera = values.get(CAMERA_PROFILE_KEY)
@@ -603,8 +679,68 @@ class KovaParamsStore:
         if key not in values or type(values[key]) is not type(value):
           values[key] = value
           changed = True
-      if changed:
-        self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      old = {}
+      for key in stock:
+        item = unfinished.get(key)
+        if isinstance(item, dict) and item.get("old") is not None:
+          old[key] = item["old"]
+        elif hasattr(self._backend, "get_storage"):
+          old[key] = self._backend.get_storage(self._all[key])
+        else:
+          old[key] = None
+      if stock and journal is not None:
+        state[APPLIED] = os.urandom(8).hex()
+        _write_journal(journal, {"id": state[APPLIED], "stock": {key: {"old": old[key], "new": value} for key, value in stock.items()}})
+        changed = True
+      written = []
+      try:
+        for key, value in stock.items():
+          written.append(key)
+          self._backend.put_storage(self._all[key], value)
+        if changed:
+          self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      except Exception as exc:
+        stuck = []
+        for key in reversed(written):
+          try:
+            if old[key] is None:
+              raise KovaParamsApplyFailed(f"no old value of {key}")
+            self._backend.put_storage(self._all[key], old[key])
+          except Exception:
+            stuck.append(key)
+        if stuck:
+          names = ", ".join(sorted(stuck))
+          raise KovaParamsApplyFailed(f"reserved values half applied: {names} not put back (the next boot finishes it): {exc}") from exc
+        if journal is not None and (stock or left is not None):
+          with contextlib.suppress(OSError):
+            _remove_journal(journal)
+        raise KovaParamsApplyFailed(f"reserved values not applied at this boot (put back, kept for the next): {exc}") from exc
+      if journal is not None and (stock or left is not None):
+        with contextlib.suppress(OSError):
+          _remove_journal(journal)
+
+  def apply_problem(self) -> dict[str, Any] | None:
+    """KOVA kova_kovaweb_1216_fix1 (고침 4): an apply of reserved values that did not finish (None: none) - 'mixed' with the
+    stock keys that hold the new value beside the old KovaParams now (the unresolved case), else 'unfinished'."""
+    journal = self._journal()
+    left = _read_journal(journal) if journal is not None else None
+    if left is None:
+      return None
+    with self._lock:
+      try:
+        state = self._read_state()
+      except KovaParamsError:
+        state = None
+    if left.get("broken") or (state is not None and state.get(APPLIED) == left.get("id")):
+      return None
+    mixed = []
+    for key, item in left["stock"].items():
+      setting = self._all.get(key)
+      if setting is not None and isinstance(item, dict) and hasattr(self._backend, "get_storage"):
+        with contextlib.suppress(Exception):
+          if item.get("new") != item.get("old") and self._backend.get_storage(setting) == item.get("new"):
+            mixed.append(key)
+    return {"state": "mixed" if mixed else "unfinished", "keys": sorted(mixed)}
 
   def _load_state(self) -> dict[str, Any]:
     state = self._read_state()
