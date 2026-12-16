@@ -54,12 +54,17 @@ LEFT_HOLD = dict(CLEAR, EPAS3S_handsOnLevel=2, EPAS3S_torsionBarTorque=-1.5)  # 
 RIGHT_HOLD = dict(CLEAR, EPAS3S_handsOnLevel=2, EPAS3S_torsionBarTorque=1.5)
 OPPOSITE_FRAMES = round(PAUSE_OPPOSITE_STEER_TIME / DT_MDL)  # 4: the 5th model frame ends it
 # DesireHelper + AutoLaneChange over test_auto_lane_change.random_world seeds 0-4 on the base ee4486eb2 (kova_teslasoftovimpl_1211
-# 3차 s3/golden_lc.py, the same function): sha256 of every frame's (state, direction, desire, timer), first 16 hex digits
+# 3차 s3/golden_lc.py, the same function): sha256 of every frame's (state, direction, desire, timer), first 16 hex digits.
+# kova_up10_1215 4부 (janpoo 12/16 08:45:19 '7.켬', comma 1.0 #39549 'only count steering presses that start after engaging'):
+# seed 3 measured again — its only change is one steering press held from frame 3291 through the lateral engage at 3320 (lateral
+# off 3291-3319), which no longer starts the lane change at 3321 (and 3334, 3347 on the BSM cars, the same press); every other seed
+# and frame the same (p4/s/lc7.py). Before: (3, hyundai_bsm_*) 8e9e80c449ffd94b, (3, tesla_nudge) cb14bb4e9e06a45c.
+# KOVA: 맞물리기 전부터 민 채인 핸들 한 번(seed 3)만 차선 변경을 안 시작 — 그 지문 셋만 다시 잼.
 BASE_DIGESTS = {
   (0, "hyundai_bsm_auto"): "5cad72a95a19ee3e", (0, "hyundai_bsm_nudge"): "3c32ae52380f91c5", (0, "tesla_nudge"): "1fab4562b1467da8",
   (1, "hyundai_bsm_auto"): "db87147f6749723a", (1, "hyundai_bsm_nudge"): "61e6d30f01a97844", (1, "tesla_nudge"): "5880841eec9ac7ac",
   (2, "hyundai_bsm_auto"): "628f3a9ea7b8a3b7", (2, "hyundai_bsm_nudge"): "628f3a9ea7b8a3b7", (2, "tesla_nudge"): "fae2516bcd17da5d",
-  (3, "hyundai_bsm_auto"): "8e9e80c449ffd94b", (3, "hyundai_bsm_nudge"): "8e9e80c449ffd94b", (3, "tesla_nudge"): "cb14bb4e9e06a45c",
+  (3, "hyundai_bsm_auto"): "2d51191b2ed26fbf", (3, "hyundai_bsm_nudge"): "2d51191b2ed26fbf", (3, "tesla_nudge"): "492d8e5cfbfda2a1",
   (4, "hyundai_bsm_auto"): "85a3349a7035ae5d", (4, "hyundai_bsm_nudge"): "85a3349a7035ae5d", (4, "tesla_nudge"): "ac8b66623daca4f6",
 }
 

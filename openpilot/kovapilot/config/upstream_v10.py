@@ -34,6 +34,5 @@ LEAD_MODEL_BLEND = False
 # over 1 s). KOVA: 크루즈 가속을 예측 속도로·부드럽힘 없이(끔 = 지금처럼).
 PREDICTED_CRUISE_ACCEL = False
 
-# asked 7: comma lane change counts only steering presses that start after engaging (#39549). Off: any press in the lane change
-# direction starts it, as master-jh. KOVA: 맞물린 뒤 누른 핸들만 차선 변경 시작(끔 = 지금처럼).
-LANE_CHANGE_NEW_PRESS_ONLY = False
+# asked 7 (followed, no switch): comma lane change counts only steering presses that start after engaging (#39549) - janpoo
+# 12/16 08:45:19 '7.켬' (kova_up10_1215 4부); desire_helper.py has comma's line again. KOVA: 맞물린 뒤 누른 핸들만 차선 변경 시작(따름).

@@ -1,7 +1,6 @@
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
-from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
@@ -59,9 +58,7 @@ class DesireHelper:
         # Update lane change direction
         self.lane_change_direction = self.get_lane_change_direction(carstate)
 
-        # KOVA kova_up10_1215 (asked 7): comma #39549's new-press-only rule with LANE_CHANGE_NEW_PRESS_ONLY on; off any press counts, as now.
-        pressed = self.steering_pressed if upstream_v10.LANE_CHANGE_NEW_PRESS_ONLY else carstate.steeringPressed
-        torque_applied = pressed and \
+        torque_applied = self.steering_pressed and \
                          ((carstate.steeringTorque > 0 and self.lane_change_direction == LaneChangeDirection.left) or
                           (carstate.steeringTorque < 0 and self.lane_change_direction == LaneChangeDirection.right))
 
