@@ -607,12 +607,13 @@ def test_update_modeld_off_reads_nothing():
 def test_modeld_order_and_return_overwrite():
   # modeld: the correction after the model curvature (prev_action = action, uncorrected) and before the return, which still
   # overwrites desiredCurvature; applied only when not 0 (setting 0: the curvature is never written)
-  src = (ROOT / "selfdrive/modeld/modeld.py").read_text()
+  # kova_up10_1215 5부: modeld calls its lane change parts in kovapilot/addon/modeld.py - the order read through both, modeld first
+  src = (ROOT / "selfdrive/modeld/modeld.py").read_text() + (ROOT / "kovapilot/addon/modeld.py").read_text()
   a = src.index("prev_action = action\n")
   b = src.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)")
-  c = src.index("if centering != 0.0:\n        modelv2_send.modelV2.action.desiredCurvature = corrected_curvature(action.desiredCurvature, centering)")
+  c = src.index("if centering != 0.0:\n      modelv2_send.modelV2.action.desiredCurvature = corrected_curvature(action.desiredCurvature, centering)")
   d = src.index("return_curvature = ALC.return_curvature(modelv2_send.modelV2, v_ego, last_curvature)")
-  e = src.index("if return_curvature is not None:\n        modelv2_send.modelV2.action.desiredCurvature = return_curvature")
+  e = src.index("if return_curvature is not None:\n      modelv2_send.modelV2.action.desiredCurvature = return_curvature")
   f = src.index("DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)")
   g = src.index("modelv2_send.modelV2.meta.kovaTurnSignal = NB.update(")
   assert a < f < g < b < c < d < e

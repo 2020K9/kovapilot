@@ -586,8 +586,9 @@ def _main(monkeypatch, tmp_path, plan, start=None, small_frames=2, big_loads=Tru
                                                                                       shouldStop=False))
   for name in ("fill_model_msg", "fill_driving_model_data", "fill_pose_msg"):
     monkeypatch.setattr(modeld, name, fill)
-  monkeypatch.setattr(modeld, "lane_change_available", lambda *a, **k: False)
-  monkeypatch.setattr(modeld, "lane_centering_model_key", lambda *a, **k: "key")
+  # kova_up10_1215 5부: these two are called from modeld's addon now (kovapilot/addon/modeld.py, modeld.kova)
+  monkeypatch.setattr(modeld.kova, "lane_change_available", lambda *a, **k: False)
+  monkeypatch.setattr(modeld.kova, "lane_centering_model_key", lambda *a, **k: "key")
   for name in ("DesireHelper", "AutoLaneChange", "NavBlinker"):
     monkeypatch.setattr(modeld, name, lambda *a, **k: Helper(desire=0, lane_change_state=0, lane_change_direction=0,
                                                               one_touch_hold=None))

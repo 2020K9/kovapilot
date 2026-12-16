@@ -113,7 +113,8 @@ def test_fields_and_wiring():
   assert log.ModelDataV2.MetaData.schema.fields["kovaSteerHold"].proto.ordinal.explicit == 18
   assert structs.CarControl.schema.fields["kovaSteerHold"].proto.ordinal.explicit == 25
   assert STEER_HOLD_END_PROB == 0.02 and LANE_CHANGE_START_TIME == 0.5 and LANE_CHANGE_TIME_MAX == 10.0
-  modeld = (OP / "selfdrive/modeld/modeld.py").read_text()
+  # kova_up10_1215 5부: the meta fields are in modeld's addon (kovapilot/addon/modeld.py), after its DH.update - read modeld first
+  modeld = (OP / "selfdrive/modeld/modeld.py").read_text() + (OP / "kovapilot/addon/modeld.py").read_text()
   assert modeld.index("DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)") < \
     modeld.index("modelv2_send.modelV2.meta.kovaSteerHold = bool(getattr(ALC, \"steer_hold\", False))")
   controlsd = (OP / "selfdrive/controls/controlsd.py").read_text()

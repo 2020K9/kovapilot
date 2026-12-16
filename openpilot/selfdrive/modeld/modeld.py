@@ -40,17 +40,14 @@ from openpilot.system.camerad.cameras.nv12_info import get_nv12_info
 from openpilot.common.transformations.model import get_warp_matrix
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 from openpilot.kovapilot.lateral.auto_lane_change import AutoLaneChange
-from openpilot.kovapilot.lateral.lane_centering import LaneCentering, corrected_curvature
-from openpilot.kovapilot.lateral.lane_centering import model_key as lane_centering_model_key
+from openpilot.kovapilot.lateral.lane_centering import LaneCentering
 from openpilot.kovapilot.navigation.nav_blinker import NavBlinker
-from openpilot.kovapilot.hud.lane_display import lane_change_available
+from openpilot.kovapilot.addon import modeld as kova  # KOVA kova_up10_1215 5부: model choice record, lane change parts
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
 from openpilot.selfdrive.modeld.constants import ModelConstants, Plan
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_present, chestnut_compiled, modeld_pkl_path, load_oob, wait_for_chestnut
-from openpilot.selfdrive.modeld.helpers import BigModelMismatch, check_big_model_file, selected_big_sha
-from openpilot.kovapilot.vehicle.model_provenance import BIG, LOCAL, ModelProvenance
 # KOVA kova_bigmodelnan_1213: one NaN frame of the big model is held (kovapilot/models/output_hold.py) / 큰 모델 NaN 한 장 참기
 from openpilot.kovapilot.models.output_hold import OutputHold, StateBackup
 
@@ -256,21 +253,14 @@ def main(demo=False):
   cloudlog.warning("modeld init")
 
   # a cable is a chestnut on its way, unless a USB host is on it
-  BIG_BUILT = chestnut_compiled()
-  CHESTNUT = BIG_BUILT and (chestnut_present() or (cable_connected() and not usb_host_connected()))
+  CHESTNUT = chestnut_compiled() and (chestnut_present() or (cable_connected() and not usb_host_connected()))
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
   params = Params()
   params.put_bool("ChestnutLoading", CHESTNUT)
   params.remove("ChestnutActive")
-  # KOVA kova_vehinfo_1201: record only what was loaded and runs, for the KovaLink vehicle info; never raises
-  provenance = ModelProvenance(params)
-  # KOVA kova_modelsel_impl_1202: which chosen eGPU model this modeld uses (none = the bundled one)
-  big_sha = selected_big_sha()
-  provenance.select(big_sha)
-  if not CHESTNUT:
-    provenance.big_unavailable("not_detected" if BIG_BUILT else "not_built")
+  kova_models = kova.ModelChoice(params, CHESTNUT, chestnut_compiled)  # KOVA kova_vehinfo_1201 · kova_modelsel_impl_1202
 
   gc.disable()
 
@@ -304,36 +294,26 @@ def main(demo=False):
   model = None
   if CHESTNUT:
     big_model = None
-    big_failure = "load_failed"
     def load_big():
-      nonlocal big_model, big_failure
+      nonlocal big_model
       try:
-        try:
-          wait_for_chestnut()
-        except TimeoutError:
-          big_failure = "egpu_absent"
-          raise
-        check_big_model_file(modeld_pkl_path(True), big_sha)
+        kova_models.wait_for_chestnut(wait_for_chestnut)  # KOVA: a time out is egpu_absent in the record
+        kova_models.check_big(modeld_pkl_path(True))  # KOVA kova_modelsel_impl_1202: the chosen model's sha256
         m = ModelState(cam_w, cam_h, True)
         m.warmup()
         # KOVA kova_bigmodelnan_1213: a copy of its memory on the eGPU for a held NaN frame, made here, off the frame loop;
         # never raises (None: a NaN frame switches as before) / 기억칸 여분 버퍼(eGPU 안), 못 만들면 지금처럼 바꿈
         m.kova_hold_backup = StateBackup.build(m)
         big_model = m
-      except BigModelMismatch:
-        big_failure = "sha_mismatch"
-        cloudlog.exception("big model file is not the chosen model")
       except Exception:
-        cloudlog.exception("big model load failed")
-    provenance.begin_load(BIG, modeld_pkl_path(True))
+        if not kova_models.big_load_error():  # KOVA: the chosen model's file check logs its own
+          cloudlog.exception("big model load failed")
+    kova_models.big_begin(modeld_pkl_path(True))  # KOVA
     loader = threading.Thread(target=load_big, daemon=True)
     loader.start()
     loader.join(BIG_MODEL_TIMEOUT)
     model = big_model
-    if model is None:
-      provenance.failed(BIG, "load_timeout" if loader.is_alive() else big_failure)
-    else:
-      provenance.loaded(BIG, modeld_pkl_path(True))
+    kova_models.big_end(model, loader.is_alive(), modeld_pkl_path(True))  # KOVA
     if model is None and not params.get_bool("ChestnutRetry"):
       # a crank can cut the chestnut power during the load, retry once with an onroad cycle
       cloudlog.error("big model load failed, cycling onroad to retry")
@@ -342,16 +322,11 @@ def main(demo=False):
     else:
       params.put_bool("ChestnutActive", model is not None)
 
-  small_model = None
-  if model is None or CHESTNUT:
-    provenance.begin_load(LOCAL, modeld_pkl_path(False))
-    small_model = ModelState(cam_w, cam_h, False)
-    provenance.loaded(LOCAL, modeld_pkl_path(False))
+  small_model = kova_models.load_small(lambda: ModelState(cam_w, cam_h, False), modeld_pkl_path(False)) if model is None or CHESTNUT else None  # KOVA
   if model is None:
     model = small_model
   assert model is not None
-  provenance.run(BIG if model.chestnut else LOCAL)
-  provenance.start_hashes()
+  kova_models.running(model.chestnut)  # KOVA
   params.put_bool("ChestnutLoading", False)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
@@ -361,7 +336,7 @@ def main(demo=False):
   pub_socks = ["modelV2", "drivingModelData", "cameraOdometry"] + (["chestnutGpuState"] if CHESTNUT else [])
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
-                  "carControl", "controlsState", "lateralDelay", "selfdriveState", "radarTracks", "kovaNavigation"])
+                  "carControl", "controlsState", "lateralDelay"] + kova.KOVA_SERVICES)  # KOVA
 
   publish_state = PublishState()
   params = Params()
@@ -396,16 +371,8 @@ def main(demo=False):
   prev_action = log.ModelDataV2.Action()
 
   DH = DesireHelper()
-  ALC = AutoLaneChange(CP, params)
-  NB = NavBlinker(CP, params)
-  # KOVA kova_lcfix_1206: NavBlinker reads the one-touch hold of AutoLaneChange as it is (none with the setting off; None
-  # where a test stands in for AutoLaneChange)
-  NB.hold_source = getattr(ALC, "one_touch_hold", None)
-  # KOVA steering.lane_centering (kovapilot/lateral/lane_centering.py); steering.lane_centering_low learns for this car and
-  # the model running (kova_lclowflag_1205)
-  LCN = LaneCentering(params, car=CP.carFingerprint)
-  lcn_chestnut = None  # model.chestnut when LCN last took its model
-  last_curvature = None  # modelV2.action.desiredCurvature sent the frame before (the return limits its change)
+  ALC, NB, LCN = kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)  # KOVA
+  kova_curvature = kova.LaneCurvature()  # KOVA lane centering, curve assist, return, settle
 
   while True:
     # Keep receiving frames until we are at least 1 frame ahead of previous extra frame
@@ -500,8 +467,7 @@ def main(demo=False):
       params.put_bool("ChestnutActive", False)
       model = small_model
       assert model is not None
-      provenance.failed(BIG)
-      provenance.run(LOCAL)
+      kova_models.fell_back()  # KOVA
       if chestnut_state is not None:
         chestnut_state.big = False
       run_count = 0
@@ -527,48 +493,13 @@ def main(demo=False):
       l_lane_change_prob = desire_state[log.Desire.laneChangeLeft]
       r_lane_change_prob = desire_state[log.Desire.laneChangeRight]
       lane_change_prob = l_lane_change_prob + r_lane_change_prob
-      # KOVA steering.auto_blinker: the lamp openpilot lights is not the driver's turn signal (nav_blinker.py)
-      now_ns = time.monotonic_ns()
-      driver_cs = NB.driver_blinkers(sm['carState'])
-      ALC.update(sm, modelv2_send.modelV2, DH.lane_change_state, lane_change_prob, driver_cs, now_ns)
+      driver_cs, now_ns = kova.before_desire(sm, modelv2_send, DH, ALC, NB, lane_change_prob)  # KOVA the driver's turn signal
       DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
-      modelv2_send.modelV2.meta.kovaTurnSignal = NB.update(sm, now_ns, DH.lane_change_state, DH.lane_change_direction)
-      modelv2_send.modelV2.meta.kovaAutoLaneChange = ALC.publish_state(DH.lane_change_state)
-      modelv2_send.modelV2.meta.kovaLaneChangeBlocked = ALC.lane_change_blocked(DH.lane_change_state, DH.lane_change_direction)
-      modelv2_send.modelV2.meta.kovaLaneChangeAvailableLeft = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.left)
-      modelv2_send.modelV2.meta.kovaLaneChangeAvailableRight = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.right)
-      # KOVA kova_teslasoftovimpl_1211 4차 (janpoo 12/11 20:09:26 'A'): no steering back until the model ends the lane change the
-      # driver ended during the Tesla steering pause (AutoLaneChange.steer_hold; controlsd passes it in CarControl.kovaSteerHold)
-      # KOVA kova_teslasoftovimpl_1211 4차: 붙듦을 controlsd 로(테슬라 차 쪽이 쉼처럼 조향 0) · 다른 차는 늘 거짓
-      modelv2_send.modelV2.meta.kovaSteerHold = bool(getattr(ALC, "steer_hold", False))
-      # KOVA steering.lane_centering: a small curvature toward the ego lane centre on top of the model curvature (prev_action
-      # keeps the model's own); 0.0 and the curvature untouched with the setting off; the return below still overwrites it
-      # KOVA steering.lane_centering_low: what it learns belongs to the model running, known once its sha256 is (the chosen
-      # eGPU model's at once, else the file hash KovaModelProvenance takes after the loads); a fallback is another model
-      if LCN.model_key is None or model.chestnut != lcn_chestnut:
-        lcn_chestnut = model.chestnut
-        LCN.set_model_key(lane_centering_model_key(model.chestnut, big_sha, provenance.record()))
-      centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)
-      LCN.publish(modelv2_send.modelV2.meta)
-      if centering != 0.0:
-        modelv2_send.modelV2.action.desiredCurvature = corrected_curvature(action.desiredCurvature, centering)
-      # KOVA kova_lcfix_1203 (curve A): before crossing, in a curve, a bounded curvature toward the target lane centre where
-      # the model steers less that way (AutoLaneChange.assist_curvature, 0.0 otherwise); prev_action keeps the model's own
-      assist = ALC.assist_curvature(modelv2_send.modelV2, v_ego, DH.lane_change_state)
-      if assist != 0.0:
-        modelv2_send.modelV2.action.desiredCurvature = float(modelv2_send.modelV2.action.desiredCurvature) + assist
-      return_curvature = ALC.return_curvature(modelv2_send.modelV2, v_ego, last_curvature)
-      if return_curvature is None:
-        # KOVA kova_lcsettle_1204 (B): after crossing, to the centre of the new lane when the model goes on toward the next
-        # lane (AutoLaneChange.settle_curvature, None otherwise); sent and kept in prev_action like the return
-        return_curvature = ALC.settle_curvature(modelv2_send.modelV2, v_ego, last_curvature)
-      if return_curvature is not None:
-        modelv2_send.modelV2.action.desiredCurvature = return_curvature
-        prev_action = log.ModelDataV2.Action(desiredCurvature=return_curvature, desiredAcceleration=action.desiredAcceleration,
-                                             shouldStop=action.shouldStop)
-      last_curvature = float(modelv2_send.modelV2.action.desiredCurvature)
+      kova.lane_change_meta(sm, modelv2_send, DH, ALC, NB, now_ns)  # KOVA
+      prev_action = kova_curvature.update(sm, modelv2_send, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, model.chestnut,
+                                          kova_models)  # KOVA
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)

@@ -490,11 +490,16 @@ def test_the_model_key():
 
 
 def test_modeld_gives_the_car_and_the_model():
+  # kova_up10_1215 5부: modeld calls its record and lane change parts in kovapilot/addon/modeld.py (ModelChoice, lane_parts,
+  # LaneCurvature) - the same lines there (model.chestnut, big_sha and provenance as the arguments it is given); modeld's call order
   src = (ROOT / "selfdrive/modeld/modeld.py").read_text()
-  assert "LCN = LaneCentering(params, car=CP.carFingerprint)" in src
-  a = src.index("LCN.set_model_key(lane_centering_model_key(model.chestnut, big_sha, provenance.record()))")
-  b = src.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)")
-  assert src.index("provenance.start_hashes()") < src.index("LCN = LaneCentering(") < a < b
+  addon = (ROOT / "kovapilot/addon/modeld.py").read_text()
+  assert "LCN = LaneCentering(params, car=CP.carFingerprint)" in addon
+  a = addon.index("LCN.set_model_key(lane_centering_model_key(chestnut, models.big_sha, models.provenance.record()))")
+  b = addon.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)")
+  assert "self.provenance.start_hashes()" in addon[addon.index("  def running("):addon.index("  def fell_back(")] and a < b
+  assert src.index("kova_models.running(model.chestnut)") < src.index("kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)") < \
+    src.index("kova_curvature.update(sm, modelv2_send, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, model.chestnut,")
   header = (ROOT / "common/params_keys.h").read_text()
   assert '{"KovaLaneCenteringLearned", {PERSISTENT, JSON}},' in header
 

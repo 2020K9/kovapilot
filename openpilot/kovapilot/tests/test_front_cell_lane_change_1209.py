@@ -367,7 +367,9 @@ def test_no_lane_camera_code_process_or_setting():
     AutoLaneChange(car_params(True), mode=MODE_AUTO, lane_camera=2)
   from openpilot.system.manager.process_config import managed_processes
   assert "kovalaned" not in managed_processes and "navcamd" in managed_processes
-  modeld = (REPO / "openpilot/selfdrive/modeld/modeld.py").read_text(encoding="utf-8")
+  # kova_up10_1215 5부: with modeld's addon (kovapilot/addon/modeld.py)
+  modeld = (REPO / "openpilot/selfdrive/modeld/modeld.py").read_text(encoding="utf-8") + \
+    (REPO / "openpilot/kovapilot/addon/modeld.py").read_text(encoding="utf-8")
   assert "kovaLaneLine" not in modeld and "kovaLaneCameraRelease" not in modeld
   assert not (REPO / "openpilot/system/manager/lane_camera_startup.py").exists()
   assert LANE_CAMERA_KEY in RETIRED_KEYS

@@ -111,7 +111,8 @@ def test_assist_straight_lane_change_untouched():
 
 
 def test_modeld_adds_it_before_the_return():
-  src = (OP / "selfdrive/modeld/modeld.py").read_text()
+  # kova_up10_1215 5부: modeld calls its lane change parts in kovapilot/addon/modeld.py
+  src = (OP / "selfdrive/modeld/modeld.py").read_text() + (OP / "kovapilot/addon/modeld.py").read_text()
   a = src.index("assist = ALC.assist_curvature(modelv2_send.modelV2, v_ego, DH.lane_change_state)")
   c = src.index("centering = LCN.update_modeld(")
   r = src.index("return_curvature = ALC.return_curvature(modelv2_send.modelV2, v_ego, last_curvature)")
