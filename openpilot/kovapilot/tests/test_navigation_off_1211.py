@@ -157,9 +157,14 @@ def run_page(app, submaster, monkeypatch, mode, enabled, destination, frames=30)
   view._clock_view._clock = LocalClock(localtime=lambda: FIXED, time_valid=lambda: True)
   calls = []
   for widget, name in ((view._navigation, "render"), (view._clock_route_view, "render"), (view._clock_view, "render"),
-                       (view._clock_view, "render_clear_of"), (view._confidence_ball, "render")):
+                       (view._clock_view, "render_clear_of")):
     real = getattr(widget, name)
     monkeypatch.setattr(widget, name, lambda *a, real=real, widget=widget: calls.append(type(widget).__name__) or real(*a))
+  # kova_up10_1215 4부: comma 1.0 calls the confidence ball's render every frame and hides it with set_hidden (route guidance shown,
+  # an alert) - it counts as drawn only when not hidden (before, the call itself was left out)
+  ball = view._confidence_ball
+  real_ball = ball.render
+  monkeypatch.setattr(ball, "render", lambda *a: (None if ball._hidden else calls.append("ConfidenceBall")) or real_ball(*a))
   try:
     for _ in range(frames):
       next(app)

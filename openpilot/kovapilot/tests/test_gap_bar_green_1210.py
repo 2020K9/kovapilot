@@ -225,10 +225,9 @@ def test_fades_with_the_status_weight_and_ends_exact(state):
       for c in lit:
         assert c.rgb == (round(255 - 255 * t), 255, round(255 + (64 - 255) * t))
       seen.append(lit[0].rgb)
-    if state == ENGAGED:
-      assert WHITE not in seen and seen[0] != GREEN  # the first frame already mixes, no jump to green
-    else:
-      assert seen[0] == GREEN  # override shows at once, like the dimming and the lead car
+    # kova_up10_1215 4부: comma 1.0's StatusFade fades every change of status with its rc (0.1 s), override too (it showed at once
+    # before): for both the first frame already mixes, no jump to green - still with the dimming and the lead car
+    assert WHITE not in seen and seen[0] != GREEN
     assert [rgb[0] for rgb in seen] == sorted((rgb[0] for rgb in seen), reverse=True)  # never back toward white
     bars = split(d.settle(state))[0]
     for i, c in enumerate(bars):

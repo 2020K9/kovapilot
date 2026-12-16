@@ -88,8 +88,10 @@ class Drive:
         calls.clear()
         self.hud.set_wheel_critical_icon(critical)
         self.hud._draw_steering_wheel(RECT)
-        glow, wheel, _highlight = calls
-        out.append(((wheel.r, wheel.g, wheel.b), wheel.a, glow.a))
+        # kova_up10_1215 4부: comma 1.0 draws the wheel and its highlight (glow_highlight_texture), the glow picture of before
+        # (_wheel_effect_textures) is gone - the third value is the highlight's alpha now
+        wheel, highlight = calls
+        out.append(((wheel.r, wheel.g, wheel.b), wheel.a, highlight.a))
     return out
 
   def settle(self, state_enabled, lat_active, critical=False):
@@ -108,7 +110,6 @@ class _Patches:
 
     self.ps = [patch.object(hud_renderer.gui_app, "texture", return_value=self.tex),
                patch.object(hud_renderer.gui_app, "font", return_value=None),
-               patch.object(hud_renderer, "_wheel_effect_textures", return_value=(self.tex, self.tex)),
                patch.object(hud_renderer, "TorqueBar"),
                patch.object(hud_renderer, "ui_state", d.ui),
                patch.object(status, "ui_state", d.ui),
@@ -205,8 +206,10 @@ def test_not_started_or_no_carcontrol_this_drive_is_white():
   (OVERRIDING, False, False, 255, 0),
   (DISENGAGED, True, False, 255, 255),  # always-on steering: bright as before
   (DISENGAGED, False, False, int(255 * DIMMED_ICON_ALPHA), 0),  # dimmed as before
-  (DISENGAGED, False, True, 255, 255),
-  (OVERRIDING, True, True, 255, 255),
+  # kova_up10_1215 4부: steerRequired (critical) lit the glow picture; comma 1.0 has none and lights its highlight only engaged or
+  # with always-on steering - the wheel itself stays bright orange as before
+  (DISENGAGED, False, True, 255, 0),
+  (OVERRIDING, True, True, 255, 0),
 ])
 def test_glow_and_dimming_unchanged(state_enabled, lat_active, critical, wheel_alpha, glow_alpha):
   _, wheel, glow = Drive().settle(state_enabled, lat_active, critical)
