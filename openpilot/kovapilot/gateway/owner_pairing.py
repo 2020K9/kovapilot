@@ -16,6 +16,8 @@ from openpilot.kovapilot.gateway.pairing_stop import OFFROAD_ALERT
 CODE_SECONDS = 120
 MAX_ATTEMPTS = 5
 MIN_START_INTERVAL = 3.0
+# KOVA kova_kovaweb_1216: the code is typed on kovaweb now; this text stays (it is also the declared text of the stock
+# alerts_offroad.json entry and its translations) - RESULT 8 'next'.
 ALERT_TEXT = "KovaLink pairing code: %1. Enter it in the KovaLink app within 2 minutes."
 
 
@@ -113,7 +115,8 @@ class OwnerPairing:
     with self.lock:
       return self._confirm(code, previous)
 
-  def _confirm(self, code: str, previous: bytes | None) -> str:
+  def _check(self, code: str) -> None:
+    """The code checks of a confirmation: right state, a live code, attempts left; a right code is used up by the caller."""
     if not self.available or not self.allowed():
       self._clear()
       raise PairingBlocked
@@ -127,6 +130,17 @@ class OwnerPairing:
         self._clear()
         raise PairingExpired
       raise PairingCodeInvalid(remaining)
+
+  def verify(self, code: str) -> None:
+    """KOVA kova_kovaweb_1216: kovaweb's login with the code on the comma screen - the same checks as confirm(), the same
+    expiry and attempts, and the code is used up; no KovaLink token is made (the page gets a web session instead).
+    KOVA: 웹 로그인 = 같은 코드 검사(만료·시도 제한 그대로), 링크 토큰은 안 만듦."""
+    with self.lock:
+      self._check(code)
+      self._clear()
+
+  def _confirm(self, code: str, previous: bytes | None) -> str:
+    self._check(code)
     token = self.new_token()
     self.access.set_owner(token, replace=False, previous=previous)
     self._clear()

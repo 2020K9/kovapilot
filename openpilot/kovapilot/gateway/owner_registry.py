@@ -88,6 +88,11 @@ class OwnerRegistry:
       owners[ident] = {"registered": datetime.now(UTC).isoformat(timespec="seconds"), "label": "", "digest": digest.hex()}
     self._update(add)
 
+  def clear(self):
+    """KOVA kova_kovaweb_1216 (D2): every owner goes, for the recovery registration of kovaweb after a correct comma-screen code
+    only (nothing is cleared before that). KOVA: 분실 복구 재등록 때만 전부 지움."""
+    self._update(lambda owners: owners.clear(), clear=True)
+
   def manage(self, action, ident=None, label=None):
     if action == "list":
       for key, entry in self._read().items():

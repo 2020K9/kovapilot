@@ -174,6 +174,9 @@ def main() -> None:
     from openpilot.kovapilot.gateway.kovaweb.sessions import WebSessions
     web_sessions = WebSessions(session_file(lan[0].owner_file.parent if lan[0].owner_file is not None else None))
     web_parts: list = []
+    # owner registration with the comma-screen code (kovaweb/pairing.py): add, or recovery (every old owner and session ends)
+    from openpilot.kovapilot.gateway.kovaweb.pairing import owner_part
+    web_parts.append(owner_part(owner_pairing, pairing_stop if owner_pairing is not None else None, lan[0].registry))
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
                              device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None

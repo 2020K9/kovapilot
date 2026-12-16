@@ -2,7 +2,7 @@
 
 import re
 
-from openpilot.kovapilot.gateway.pairing_stop import OFFROAD_ALERT, stopped
+from openpilot.kovapilot.gateway.pairing_stop import OFFROAD_ALERT, may_show, stopped
 
 
 class PairingDisplay:
@@ -11,7 +11,7 @@ class PairingDisplay:
     self.alert = None
 
   def visible(self, ui, now, recording):
-    if recording or not ui.started or not stopped(ui.sm, now):
+    if recording or not ui.started or not may_show(ui.sm, now):
       self.alert = None
       return None
     if now >= self.next_read:
@@ -29,6 +29,10 @@ class PairingDisplay:
       import pyray as rl
       from openpilot.system.ui.lib.application import gui_app
       width = gui_app.width
+      if not stopped(ui.sm, now):
+        # KOVA kova_kovaweb_1216 D1 A only (pairing_stop.CODE_WHILE_MOVING): small, top-left, where no alert draws
+        rl.draw_text_ex(gui_app.font(), f"kovaweb {code}", rl.Vector2(16, 12), 26, 1, rl.WHITE)
+        return
       size = 38 if width < 1400 else 58
       label = f"KovaLink: {code}"
       at = rl.Vector2((width - rl.measure_text_ex(gui_app.font(), label, size, 1).x) / 2, 12)
