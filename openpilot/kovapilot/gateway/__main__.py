@@ -204,8 +204,14 @@ def main() -> None:
     # the eGPU model choice, KovaLink reads it only now (kovaweb/models.py)
     from openpilot.kovapilot.gateway.kovaweb.models import models_part
     web_parts.append(models_part(models))
+    # KOVA kova_kovaweb_1216_webfix W2 (janpoo 12/17 01:03): with the VPN on, kovaweb also at <tailnet IPv4>:WEB_PORT - the
+    # connections tailscaled hands to 127.0.0.1:WEB_PORT, tailscaled's own only (kovaweb/vpn.py). KOVA: VPN 주소로도 kovaweb.
+    web_vpn = None
+    if not PC:
+      from openpilot.kovapilot.gateway.kovaweb.vpn import VpnPath
+      web_vpn = VpnPath(tailscale)
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
-                             device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
+                             device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()}, vpn=web_vpn)
     advertise = None
     if not PC:
       try:
@@ -218,7 +224,7 @@ def main() -> None:
         )
     asyncio.run(serve_lan(
       app, args.port, lan[1], lambda: cloudlog.warning("KovaLink Gateway Wi-Fi bind failed"), advertise=advertise,
-      web_app=web_app, web_port=WEB_PORT,
+      web_app=web_app, web_port=WEB_PORT, web_vpn=web_vpn,
     ))
 
 

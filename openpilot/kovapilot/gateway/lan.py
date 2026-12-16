@@ -149,6 +149,7 @@ LAN_SOCKETS_KEY = web.AppKey("lan_sockets", set)
 # phone over the VPN.
 TAILNET_PORT = 8083
 TAILNET_KEY = web.AppKey("tailnet_port", int)
+LOOPBACK = "127.0.0.1"
 # KOVA kova_kovaweb_1216_fix2 [인증 고침 A4]: serve_lan looks at the Wi-Fi address (and binds what is missing) every this many seconds
 WATCH_SECONDS = 2
 # (local, peer) of a plain loopback connection -> True when tailscaled made
@@ -188,15 +189,22 @@ def connection_from_process(pid: int, local: tuple, peer: tuple) -> bool:
   """True when process [pid] holds the other end of a loopback connection.
   Unknown (the socket is not found or the process cannot be read) counts as
   True: the caller refuses the connection."""
+  return connection_owner(pid, local, peer) is not False
+
+
+def connection_owner(pid: int, local: tuple, peer: tuple) -> bool | None:
+  """True: process [pid] holds the other end of our accepted loopback connection; False: it does not; None: unknown (the
+  socket is not found or the process cannot be read). KOVA kova_kovaweb_1216_webfix W2: connection_from_process refuses on
+  None, the kovaweb VPN listener takes only True (tailscaled_only)."""
   inode = peer_socket_inode(local, peer)
   if inode is None:
-    return True
+    return None
   target = f"socket:[{inode}]"
   fds = Path(f"/proc/{pid}/fd")
   try:
     names = os.listdir(fds)
   except OSError:
-    return True
+    return None
   for name in names:
     with suppress(OSError):
       if os.readlink(fds / name) == target:
@@ -250,6 +258,19 @@ def wifi_socket(address: ipaddress.IPv4Interface, port: int) -> socket.socket:
     raise
 
 
+def loopback_socket(port: int) -> socket.socket:
+  """KOVA kova_kovaweb_1216_webfix W2: kovaweb's VPN listener, 127.0.0.1:<port> - where the comma's userspace tailscaled hands a
+  tailnet connection to <tailnet IP>:<port>."""
+  sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+  try:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((LOOPBACK, port))
+    return sock
+  except OSError:
+    sock.close()
+    raise
+
+
 async def stop_advertisement(task):
   if task is not None:
     task.cancel()
@@ -295,10 +316,27 @@ def wifi_redirect_target(access: LanAccess, conn: socket.socket) -> str | None:
   return f"https://{local[0]}:{local[1]}/"
 
 
-async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_app=None, web_port=None):
+async def _start_vpn_web_site(runner, port, context, vpn):
+  """KOVA kova_kovaweb_1216_webfix W2 (janpoo 12/17 01:03 'vpn 연결상태에서는 vpn ip로도 접속 되야해'): kovaweb on 127.0.0.1:<port>
+  for the connections tailscaled hands over from <tailnet IP>:<port> - vpn.admit closes every other loopback connection (TLS or
+  plain) and every one while the VPN is off or its address unknown; plain http gets one 308 to https://<tailnet IP>:<port>/."""
+  sock = loopback_socket(port)
+  candidate = SplitSite(runner, sock, context, target=vpn.target, admit=vpn.admit)
+  try:
+    await candidate.start()
+  except BaseException:
+    await candidate.stop()
+    sock.close()
+    raise
+  return candidate
+
+
+async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_app=None, web_port=None, web_vpn=None):
   # KOVA kova_kovaweb_1216 (janpoo 12/16 09:01): web_app = kovaweb, the comma settings web page, on its own TLS port of the same
-  # Wi-Fi address (never on loopback, so a tailnet peer cannot reach it through tailscaled); it follows the address like the
-  # KovaLink listener. KOVA: kovaweb 은 같은 Wi-Fi 주소의 따로 된 포트(루프백 0).
+  # Wi-Fi address; it follows the address like the KovaLink listener. KOVA: kovaweb 은 같은 Wi-Fi 주소의 따로 된 포트.
+  # KOVA kova_kovaweb_1216_webfix W2 (janpoo 12/17 01:03): with web_vpn (kovaweb/vpn.py) also on 127.0.0.1:<web_port> for the
+  # tailnet connections tailscaled hands over - tailscaled's own connections only, nothing while the VPN is off. Without
+  # web_vpn (a PC, a gateway without Tailscale) kovaweb is never on loopback. KOVA: VPN 켜졌을 때 VPN 주소:8085 로도.
   access = app[LAN_ACCESS_KEY]
   sockets = app[LAN_SOCKETS_KEY]
   runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
@@ -310,6 +348,8 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_ap
 
   site = None
   web_site = None
+  vpn_site = None
+  vpn_bind_failed = False
   advertisement = None
   last_error_address = None
   last_web_error_address = None
@@ -359,6 +399,16 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_ap
           if access.address != last_web_error_address:
             on_bind_error()
             last_web_error_address = access.address
+      # KOVA kova_kovaweb_1216_webfix W2: the VPN listener does not follow the Wi-Fi (a comma on LTE has the VPN too); a failed
+      # bind (something else on 127.0.0.1:<web_port>) is tried again every round and told once until it binds.
+      if web_runner is not None and web_vpn is not None and vpn_site is None:
+        try:
+          vpn_site = await _start_vpn_web_site(web_runner, web_port, context, web_vpn)
+          vpn_bind_failed = False
+        except OSError:
+          if not vpn_bind_failed:
+            on_bind_error()
+            vpn_bind_failed = True
       try:
         await asyncio.wait_for(stop.wait(), timeout=WATCH_SECONDS)
       except TimeoutError:

@@ -452,9 +452,17 @@ function renderNetwork(doc) {
   show($("kw-vpn-login"), Boolean(vpn.loginUrl));
   if (vpn.loginUrl) $("kw-vpn-url").href = vpn.loginUrl;
   const state = vpn.state;
-  show($("kw-vpn-connect"), state === "stopped" || state === "needsLogin" || state === "starting");
-  show($("kw-vpn-stop"), state === "connected" || state === "authorizing" || state === "approvalRequired");
-  show($("kw-vpn-disconnect"), ["connected", "authorizing", "approvalRequired", "stopped", "starting", "gatewayUnavailable"].includes(state));
+  // KOVA kova_kovaweb_1216_webfix W2: a page open at the VPN address does not change the VPN (that would cut the page) - the
+  // buttons go and the reason shows; on the Wi-Fi page the VPN address it can also be opened at
+  const here = Boolean(doc.viaVpn);
+  show($("kw-vpn-here"), here);
+  show($("kw-vpn-connect"), !here && (state === "stopped" || state === "needsLogin" || state === "starting"));
+  show($("kw-vpn-stop"), !here && (state === "connected" || state === "authorizing" || state === "approvalRequired"));
+  show($("kw-vpn-disconnect"), !here && ["connected", "authorizing", "approvalRequired", "stopped", "starting", "gatewayUnavailable"].includes(state));
+  const reach = $("kw-vpn-address");
+  const also = !here && state === "connected" && vpn.host;
+  reach.textContent = also ? "VPN 이 켜져 있는 동안 " + vpn.host + ":" + (window.location.port || "8085") + " 로도 열립니다(그 주소에서 한 번 더 등록)." : "";
+  show(reach, Boolean(also));
   const lab = doc.lab || {};
   const keyText = { installed: "연구실 키 있음", missing: "연구실 키 없음", outdated: "옛 연구실 키 — 넣기를 누르면 바꿈" };
   $("kw-lab").textContent = lab.error ? lab.error : !lab.key ? "쓸 수 없음" :
@@ -524,7 +532,10 @@ async function vpn(action) {
     watchVpn(doc);
     message("VPN: 요청했습니다.", "success");
   }
-  catch (e) { message(e.message, "error"); }
+  catch (e) {
+    if (e.code === "vpn_change_needs_wifi") message("이 화면은 VPN 주소로 열려 있어 VPN 을 바꾸지 않았습니다 — 콤마와 같은 Wi-Fi 에서 바꿔 주세요.", "warning");
+    else message(e.message, "error");
+  }
 }
 
 async function labInstall() {
@@ -671,6 +682,7 @@ async function refreshSession() {
   $("kw-dot").classList.toggle("on", loggedIn);
   $("kw-drive").textContent = device.offroad ? "시동 꺼짐" : device.parked ? "주차" : "주행 중";
   show($("kw-login"), !loggedIn);
+  show($("kw-vpn-first"), !loggedIn && Boolean(kw.session.viaVpn));
   show($("kw-nav"), loggedIn);
   const parts = new Set(kw.session.parts || []);
   for (const button of document.querySelectorAll("nav.kw-nav button")) show(button, parts.has(button.dataset.tab));
