@@ -21,6 +21,7 @@ from aiohttp import web
 
 from openpilot.kovapilot.gateway import wifi
 from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
+from openpilot.kovapilot.gateway.kovaweb.listener import SplitSite
 from openpilot.kovapilot.gateway.owner_registry import OWNER_FILE, READER_FILE, OwnerRegistry
 from openpilot.kovapilot.gateway.wifi import PRIVATE_NETWORKS, WIFI_INTERFACE
 
@@ -257,7 +258,13 @@ async def stop_advertisement(task):
 
 async def _start_sock_site(runner, address, port, context):
   sock = wifi_socket(address, port)
-  candidate = web.SockSite(runner, sock, ssl_context=context)
+  if isinstance(runner, KovawebRunner):
+    # KOVA kova_kovaweb_1216_webfix W1 (janpoo 12/17 01:05 '포트 넣어'): kovaweb on the Wi-Fi address takes TLS as before and plain
+    # http on the same port with one 308 to https://<that address>:<port>/ (kovaweb/listener.py)
+    access = runner.access
+    candidate = SplitSite(runner, sock, context, target=lambda conn: wifi_redirect_target(access, conn))
+  else:
+    candidate = web.SockSite(runner, sock, ssl_context=context)
   try:
     await candidate.start()
   except BaseException:
@@ -267,6 +274,27 @@ async def _start_sock_site(runner, address, port, context):
   return candidate
 
 
+class KovawebRunner(web.AppRunner):
+  """KOVA kova_kovaweb_1216_webfix W1: kovaweb's runner - a site of it on the Wi-Fi address is the one-port listener."""
+
+  def __init__(self, app, access: LanAccess, **kwargs):
+    super().__init__(app, **kwargs)
+    self.access = access
+
+
+def wifi_redirect_target(access: LanAccess, conn: socket.socket) -> str | None:
+  """KOVA kova_kovaweb_1216_webfix W1: where plain http on kovaweb's Wi-Fi port goes - https at the address this socket is
+  bound to and its port (never the request's Host, path or query), for a peer kovaweb's guard takes (the same private Wi-Fi
+  network); else None (closed without an answer). KOVA: 평문 목적지 = 실제로 묶인 주소:포트 고정, 같은 Wi-Fi 상대만."""
+  try:
+    local, peer = conn.getsockname(), conn.getpeername()
+  except OSError:
+    return None
+  if not access.accepts_peer(local[0], peer[0]):
+    return None
+  return f"https://{local[0]}:{local[1]}/"
+
+
 async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_app=None, web_port=None):
   # KOVA kova_kovaweb_1216 (janpoo 12/16 09:01): web_app = kovaweb, the comma settings web page, on its own TLS port of the same
   # Wi-Fi address (never on loopback, so a tailnet peer cannot reach it through tailscaled); it follows the address like the
@@ -274,7 +302,7 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_ap
   access = app[LAN_ACCESS_KEY]
   sockets = app[LAN_SOCKETS_KEY]
   runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
-  web_runner = web.AppRunner(web_app, access_log=None, shutdown_timeout=3) if web_app is not None and web_port else None
+  web_runner = KovawebRunner(web_app, access, access_log=None, shutdown_timeout=3) if web_app is not None and web_port else None
   stop = asyncio.Event()
   loop = asyncio.get_running_loop()
   for sig in (signal.SIGINT, signal.SIGTERM):
