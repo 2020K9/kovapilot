@@ -1,12 +1,16 @@
-"""kovaweb Git: only a version that goes back by itself is a candidate or swapped in
+"""kovaweb Git: only a version that goes back by itself is a candidate, and boot swaps in only the candidate it checked again
 (kova_kovaweb_1216_fix1 - 비서실장님 12/16 18:2x review of f12d37019; plan out/comma-settings-web/PLAN.md 5 '무결성·공간·완료 확인
 뒤에만 다음 부팅 후보 … 부팅 실패 시 정상 버전 복구').
 
 fix 1 (guard support): after the swap only the new version's launch_chffrplus.sh can call the KovaLink guard (mark · build guard
 and rollback · watch, before ./manager.py), reached from launch_openpilot.sh. A version without it fails prepare guardUnsupported
 (no candidate) and is not swapped in at boot either (a candidate an older prepare made).
-KOVA: 보호 코드 없는 판 거절 — 준비 0 · 부팅 때도 안 바꿈 (워커 모의만, 실기기 미확인).
+fix 2 (boot checks again): under the stage lock, right before the swap, the same check as the end of prepare - HEAD, tree, every
+tracked file's content hashed again (not its stat data), no untracked or ignored file, every submodule the same at its gitlink,
+guard support. A failure, a git error or timeout, or a busy lock leave the running folder exactly as it was.
+KOVA: 보호 코드 없는 판 거절 · 부팅 직전 다시 검사·잠금 · 실패면 실행 판 그대로 (워커 모의만, 실기기 미확인).
 """
+import fcntl
 import hashlib
 import os
 import re
@@ -20,6 +24,7 @@ from openpilot.kovapilot.gateway import git_stage
 
 ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow",
        "GIT_CONFIG_VALUE_0": "always"}
+NOLFS = ("-c", "filter.lfs.process=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false")
 LAUNCH, OPENPILOT_LAUNCH = "launch_chffrplus.sh", "launch_openpilot.sh"
 STOCK_LAUNCH = "#!/bin/sh\nexit 0\n"  # a version without the protection code (비서실장님's scene)
 
@@ -199,3 +204,134 @@ def test_every_stage_reason_reads_in_korean_on_kovaweb():
   block = re.search(r"const STAGE_REASON = \{(.*?)\};", js, re.S).group(1)
   assert set(git_stage.REASONS) <= set(re.findall(r"(\w+):", block))
   assert "보호 코드가 없어 준비하지 않았습니다" in block
+
+
+# ---- fix 2: boot checks the candidate again ----
+
+def _same_size_and_times(path: Path, text: str) -> None:
+  st = path.stat()
+  assert len(text.encode()) == st.st_size
+  path.write_text(text)
+  os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+@pytest.mark.parametrize("case, detail, path", [
+  ("tracked file changed", "trackedContent", "a.txt"),
+  ("content only, same size and times", "trackedContent", "a.txt"),
+  ("tracked file removed", "trackedContent", "d.txt"),
+  ("file added", "untrackedFile", "new.txt"),
+  ("ignored file", "ignoredFile", "x.log"),
+  ("submodule file changed", "trackedContent", "sub/s.txt"),
+  ("submodule file added", "untrackedFile", "sub/extra.txt"),
+  ("submodule head moved", "submoduleHead", "sub"),
+  ("head moved", "head", None),
+])
+def test_boot_checks_the_candidate_again_and_a_change_leaves_the_running_version(world, case, detail, path):
+  world.ready("dev")
+  candidate = world.stage / git_stage.NEXT
+  if case == "tracked file changed":
+    (candidate / "a.txt").write_text("CHANGED AFTER PREPARE\n")
+  elif case == "content only, same size and times":
+    _same_size_and_times(candidate / "a.txt", "z\n")
+  elif case == "tracked file removed":
+    (candidate / "d.txt").unlink()
+  elif case == "file added":
+    (candidate / "new.txt").write_text("new\n")
+  elif case == "ignored file":
+    (candidate / "x.log").write_text("log\n")
+  elif case == "submodule file changed":
+    (candidate / "sub" / "s.txt").write_text("S2\n")
+  elif case == "submodule file added":
+    (candidate / "sub" / "extra.txt").write_text("extra\n")
+  elif case == "submodule head moved":
+    g(candidate / "sub", "checkout", "-q", world.s1)
+  else:
+    g(candidate, "checkout", "-q", "--detach", world.m3)
+  assert git_stage.boot(world.running, r=world.stage) is False
+  refused(world, "integrityFailed", detail, path)
+
+
+def test_a_busy_stage_lock_keeps_the_candidate_for_the_next_boot(world):
+  world.ready("dev")
+  with open(world.stage / "lock", "a") as held:
+    fcntl.flock(held, fcntl.LOCK_EX)  # a preparation (or a cancel) holds the stage
+    assert git_stage.boot(world.running, r=world.stage) is False
+    assert fingerprint(world.running) == world.before
+    assert (world.stage / git_stage.RECORD).exists() and (world.stage / git_stage.NEXT).is_dir()
+    state = git_stage.read_state(world.stage)
+    assert (state["phase"], state["bootDeferred"]) == ("ready", "busy"), state
+  assert git_stage.boot(world.running, r=world.stage) is True  # the next boot takes it
+  assert world.head(world.running) == world.d1
+
+
+@pytest.mark.parametrize("failure, detail", [(subprocess.CalledProcessError(128, ["git", "update-index"]), "gitError"),
+                                             (subprocess.TimeoutExpired(["git", "update-index"], 1), "timeout")])
+def test_a_git_error_or_timeout_in_the_check_leaves_the_running_version(world, monkeypatch, failure, detail):
+  world.ready("dev")
+  real = git_stage.git
+
+  def broken(repo, *args, **kwargs):
+    if "update-index" in args:  # the content hash of the check
+      raise failure
+    return real(repo, *args, **kwargs)
+  monkeypatch.setattr(git_stage, "git", broken)
+  assert git_stage.boot(world.running, r=world.stage) is False
+  monkeypatch.undo()
+  refused(world, "integrityFailed", detail)
+
+
+def test_without_the_running_commit_the_guard_has_no_way_back_so_nothing_is_swapped(world, monkeypatch):
+  world.ready("dev")
+
+  def unreadable(repo):
+    raise subprocess.CalledProcessError(128, ["git", "rev-parse", "HEAD"])
+  monkeypatch.setattr(git_stage.link_switch, "checkout", unreadable)
+  assert git_stage.boot(world.running, r=world.stage) is False
+  monkeypatch.undo()
+  refused(world, "integrityFailed", "runningHead")
+
+
+@pytest.mark.parametrize("case, detail, path", [("file added", "untrackedFile", "new.txt"), ("ignored file", "ignoredFile", "x.log"),
+                                                ("submodule file changed", "trackedContent", "sub/s.txt")])
+def test_prepare_ends_with_the_same_check(world, case, detail, path):
+  def tamper(tmp):
+    if case == "file added":
+      (tmp / "new.txt").write_text("new\n")
+    elif case == "ignored file":
+      (tmp / "x.log").write_text("log\n")
+    else:
+      (tmp / "sub" / "s.txt").write_text("S2\n")
+  state = git_stage.prepare(world.running, {"branch": "dev", "commit": None}, r=world.stage, tamper=tamper)
+  assert (state["phase"], state["reason"], state.get("detail"), state.get("path")) == ("failed", "integrityFailed", detail, path)
+  assert not (world.stage / git_stage.NEXT).exists() and not (world.stage / git_stage.RECORD).exists()
+  assert not (world.stage / git_stage.TMP).exists()
+  assert fingerprint(world.running) == world.before
+  assert git_stage.boot(world.running, r=world.stage) is False
+
+
+def test_lfs_files_are_checked_by_their_content_without_running_a_filter(tmp_path):
+  """A pointer as checked out, or the real bytes of its sha256 (pulled), is the commit's; other bytes of the same size are not.
+  A raw file under an lfs attribute (like openpilot's qrcode_*.npz) is hashed as it is."""
+  repo = tmp_path / "version"
+  repo.mkdir()
+  g(repo, "init", "-q", "-b", "master")
+  (repo / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n*.npz filter=lfs diff=lfs merge=lfs -text\n")
+  content = b"model bytes\n" * 200
+  digest = hashlib.sha256(content).hexdigest()
+  pointer = f"version https://git-lfs.github.com/spec/v1\noid sha256:{digest}\nsize {len(content)}\n".encode()
+  (repo / "model.bin").write_bytes(pointer)
+  (repo / "raw.npz").write_bytes(b"\x93NUMPY raw bytes in the commit")
+  real_launch(repo)
+  g(repo, *NOLFS, "add", ".")
+  g(repo, *NOLFS, "commit", "-q", "-m", "v")
+  commit, tree = g(repo, "rev-parse", "HEAD"), g(repo, "rev-parse", "HEAD^{tree}")
+  scratch = tmp_path / "scratch"
+  scratch.mkdir()
+  git_stage.check_candidate(repo, commit, tree, scratch=scratch)  # the pointer as checked out
+  (repo / "model.bin").write_bytes(content)
+  git_stage.check_candidate(repo, commit, tree, scratch=scratch)  # pulled: the bytes of the pointer's sha256
+  (repo / "model.bin").write_bytes(b"X" + content[1:])
+  with pytest.raises(git_stage.StageFailed) as failed:
+    git_stage.check_candidate(repo, commit, tree, scratch=scratch)
+  assert (failed.value.reason, failed.value.detail, failed.value.path) == ("integrityFailed", "lfsContent", "model.bin")
+  assert sorted(p.name for p in scratch.iterdir()) == []  # its temporary index is gone

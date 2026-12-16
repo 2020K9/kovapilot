@@ -6,26 +6,29 @@ kovaweb picks an allowed remote branch (origin) and a revision of it; this file:
 - prepare (its own low-priority process, any vehicle state): a new checkout in STAGE_ROOT (on /data, outside the running folder):
   a local clone of the running repository (hard links, the running folder is only read), the picked branch fetched from origin,
   the revision checked out, its submodules (from the running ones when they have the commit, else from their origin) and LFS
-  files. Then integrity (HEAD = the commit, its tree, a clean status, every submodule at its gitlink) and space - and only then
-  it becomes the next boot's candidate (STAGE_ROOT/next + next.json, written last). A version whose own launch scripts do not
-  call the guard (guard_gap) is not prepared at all (guardUnsupported): after a swap nothing else could bring the previous
-  folder back. Nothing of the running folder or of a running process changes, nothing restarts or reboots. A broken
-  connection, too little space, a failed check or a cancel leaves the running version as it is (the half-made checkout is
-  removed).
+  files. Then the candidate check (check_candidate: HEAD = the commit, its tree, every tracked file's content, no untracked or
+  ignored file, every submodule the same at its gitlink, and the version's own launch scripts call the guard - guard_gap) and
+  space - and only then it becomes the next boot's candidate (STAGE_ROOT/next + next.json, written last). A version whose launch
+  does not call the guard is not prepared at all (guardUnsupported): after a swap nothing else could bring the previous folder
+  back. Nothing of the running folder or of a running process changes, nothing restarts or reboots. A broken connection, too
+  little space, a failed check or a cancel leaves the running version as it is (the half-made checkout is removed).
 - boot (launch_chffrplus.sh, before anything runs from the folder, the same moment and the same two renames as the stock
-  overlay update): the running folder becomes STAGE_ROOT/previous and the candidate the folder; the KovaLink guard of
-  link_switch.py (build, then openpilot up within three minutes) watches it, with this file as its guard (kova_link/guard.py).
-  A candidate whose version does not call the guard (one an older prepare made) is not swapped in (failed/).
+  overlay update): holding the stage lock, the same candidate check again right before the swap (a candidate changed after
+  prepare, or one an older prepare made without the guard, is not swapped in: failed/, the running version starts as it is);
+  then the running folder becomes STAGE_ROOT/previous and the candidate the folder; the KovaLink guard of link_switch.py (build,
+  then openpilot up within three minutes) watches it, with this file as its guard (kova_link/guard.py).
 - rollback (the guard, when the new version does not build or come up): the previous folder is put back as it was, the new one
   goes to STAGE_ROOT/failed; the stock reboot of the guard follows (link_switch.watch). After a good start the previous folder is
   removed.
 Standard library only (it runs before the build, and as the guard copy next to link_switch.py).
 KOVA: 실행 중 폴더 밖에 준비 → 무결성·공간·완료 뒤에만 다음 부팅 후보 · 주행 중 준비 됨 · 실행 트리·프로세스 손 0·자동 재부팅 0 ·
 끊김·공간 부족·무결성 실패 → 지금 판 그대로 · 새 판이 안 켜지면 직전 폴더로.
-KOVA kova_kovaweb_1216_fix1 (비서실장님 12/16 검토): 되돌림 보호 코드(guard)를 안 부르는 판은 준비 0 · 부팅 때도 안 바꿈.
+KOVA kova_kovaweb_1216_fix1 (비서실장님 12/16 검토): 되돌림 보호 코드(guard)를 안 부르는 판은 준비 0 · 부팅 직전 잠금 쥐고 같은 검사
+다시(내용 해시·더한/무시 파일·서브모듈) → 어긋나면 안 바꿈.
 """
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -34,6 +37,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -68,6 +72,15 @@ REASONS = ("busy", "invalidTarget", "previousPending", "noSpace", "fetchFailed",
            "swapFailed", "buildFailed", "startTimeout", "rollback")
 ALLOW_LOCAL = ("-c", "protocol.file.allow=always")  # submodules cloned from the running folder's own ones
 
+# The candidate check (check_candidate) as a whole: a longer one fails (the running version stays).
+CHECK_TIMEOUT = 5 * 60
+# It runs no program of the candidate: no LFS client or other clean filter, no hook, no fsmonitor; no cached untracked list.
+CHECK_CONFIG = ("-c", "filter.lfs.process=", "-c", "filter.lfs.clean=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.required=false",
+                "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false")
+CHECK_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0"}
+POINTER_MAX = 1024
+LFS_POINTER = re.compile(rb"\Aversion https://git-lfs\.github\.com/spec/v1\noid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n\Z")
+
 # Guard support (guard_gap): the KovaLink guard block of launch_chffrplus.sh (85e0b8cbd L117~145), these steps in this order,
 # all before ./manager.py; launch_openpilot.sh (what the comma starts) runs launch_chffrplus.sh.
 LAUNCH, OPENPILOT_LAUNCH = "launch_chffrplus.sh", "launch_openpilot.sh"
@@ -97,8 +110,13 @@ def root() -> Path:
   return Path(os.getenv(ROOT_ENV, DEFAULT_ROOT))
 
 
-def git(repo, *args, timeout=link_switch.STEP_TIMEOUT, check=True):
-  return link_switch.git(repo, *args, timeout=timeout, check=check)
+def git(repo, *args, timeout=link_switch.STEP_TIMEOUT, check=True, env=None, stdin=None, raw=False):
+  """git in repo: its text output; raw (bytes) with env (added to the environment) and stdin for the candidate check."""
+  if env is None and stdin is None and not raw:
+    return link_switch.git(repo, *args, timeout=timeout, check=check)
+  out = subprocess.run(["git", *args], cwd=repo, input=stdin, capture_output=True, timeout=timeout, check=check,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})}).stdout
+  return out if raw else out.decode("utf-8", "replace")
 
 
 def _write_json(path: Path, value) -> None:
@@ -287,23 +305,120 @@ def guard_gap(folder):
   return None
 
 
-def verify(tmp: Path, commit: str) -> str:
-  """Integrity of a prepared checkout; its tree id. HEAD is the commit, the tree is the commit's, every tree object reads, the
-  checkout has no change, every submodule is at its gitlink."""
+def _check_git(folder: Path, deadline: float, *args, stdin=None, index=None) -> bytes:
+  left = deadline - time.monotonic()
+  if left <= 0:
+    raise subprocess.TimeoutExpired(["git", *args], CHECK_TIMEOUT)
+  env = {**CHECK_ENV, **({"GIT_INDEX_FILE": str(index)} if index is not None else {})}
+  return git(folder, *CHECK_CONFIG, *args, timeout=left, env=env, stdin=stdin, raw=True)
+
+
+def _sha256(path: Path, deadline: float) -> str:
+  digest = hashlib.sha256()
+  with open(path, "rb") as f:
+    for chunk in iter(lambda: f.read(1 << 20), b""):
+      digest.update(chunk)
+      if time.monotonic() > deadline:
+        raise subprocess.TimeoutExpired(["sha256", str(path)], CHECK_TIMEOUT)
+  return digest.hexdigest()
+
+
+def _lfs_pointers(folder: Path, blobs: dict, deadline: float) -> dict:
+  """{path: (mode, sha256, size, pointer bytes)} of the blobs that are LFS pointers."""
+  if not blobs:
+    return {}
+  sizes = _check_git(folder, deadline, "cat-file", "--batch-check=%(objectname) %(objectsize)", stdin=b"\n".join(blobs) + b"\n")
+  small = [parts[0] for parts in (line.split() for line in sizes.splitlines())
+           if len(parts) == 2 and parts[1].isdigit() and int(parts[1]) <= POINTER_MAX]
+  found = {}
+  if small:
+    data, at = _check_git(folder, deadline, "cat-file", "--batch", stdin=b"\n".join(small) + b"\n"), 0
+    for oid in small:
+      end = data.index(b"\n", at)
+      size = int(data[at:end].split()[2])
+      body, at = data[end + 1:end + 1 + size], end + 2 + size
+      if (match := LFS_POINTER.match(body)) is not None:
+        for path, mode in blobs[oid]:
+          found[path] = (mode, match[1].decode(), int(match[2]), body)
+  return found
+
+
+def _check_files(folder: Path, commit: str, work: Path, prefix: str, deadline: float) -> None:
+  """Tracked contents, untracked and ignored files of one checkout at commit, then its submodules (recursively)."""
+  index = work / f"index-{hashlib.sha1(prefix.encode()).hexdigest()[:16]}"
+  _check_git(folder, deadline, "read-tree", commit, index=index)  # the commit's tree, no stat data: every file is hashed again
+  blobs, gitlinks = {}, {}
+  for entry in filter(None, _check_git(folder, deadline, "ls-files", "--stage", "-z", index=index).split(b"\0")):
+    meta, path = entry.split(b"\t", 1)
+    mode, oid, _ = meta.split()
+    if mode == b"160000":
+      gitlinks[path.decode("utf-8", "surrogateescape")] = oid.decode()
+    elif mode in (b"100644", b"100755"):
+      blobs.setdefault(oid, []).append((path, mode))
+  pointers = _lfs_pointers(folder, blobs, deadline)
+  if pointers:  # checked by their sha256 below, so no LFS client runs
+    _check_git(folder, deadline, "update-index", "-z", "--assume-unchanged", "--stdin", stdin=b"\0".join(pointers) + b"\0",
+               index=index)
+  _check_git(folder, deadline, "update-index", "-q", "--ignore-submodules", "--refresh", index=index)
+  status = _check_git(folder, deadline, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching",
+                      "--ignore-submodules=all", index=index)
+  found = sorted((entry[3:].decode("utf-8", "surrogateescape"), {b"??": "untrackedFile", b"!!": "ignoredFile"}.get(entry[:2],
+                 "trackedContent")) for entry in status.split(b"\0") if len(entry) > 3)
+  if found:
+    raise StageFailed("integrityFailed", found[0][1], prefix + found[0][0])
+  for path, (mode, oid, size, pointer) in sorted(pointers.items()):
+    name = path.decode("utf-8", "surrogateescape")
+    try:
+      st = os.lstat(folder / name)
+      same = (stat.S_ISREG(st.st_mode) and bool(st.st_mode & stat.S_IXUSR) == (mode == b"100755") and
+              ((st.st_size == len(pointer) and (folder / name).read_bytes() == pointer) or  # not pulled: the commit's own bytes
+               (st.st_size == size and _sha256(folder / name, deadline) == oid)))
+    except FileNotFoundError:
+      same = False
+    if not same:
+      raise StageFailed("integrityFailed", "lfsContent", prefix + name)
+  for path, sub_commit in sorted(gitlinks.items()):
+    sub = folder / path
+    if not (sub / ".git").exists():
+      raise StageFailed("integrityFailed", "submoduleMissing", prefix + path)
+    if _check_git(sub, deadline, "rev-parse", "--verify", "HEAD").decode().strip() != sub_commit:
+      raise StageFailed("integrityFailed", "submoduleHead", prefix + path)
+    _check_files(sub, sub_commit, work, f"{prefix}{path}/", deadline)
+
+
+def check_candidate(folder, commit, tree, *, scratch) -> None:
+  """The candidate check - the same at the end of prepare and right before boot swaps it in. Raises StageFailed: integrityFailed
+  (detail: head, tree, trackedContent, untrackedFile, ignoredFile, lfsContent, submoduleMissing, submoduleHead, gitError,
+  timeout; path) or guardUnsupported (detail: guard_gap). Nothing in the folder is written: the temporary indexes are under
+  scratch (outside the folder), git runs no filter, hook or fsmonitor and follows no replace ref.
+  - HEAD is the commit and its tree the recorded one;
+  - every tracked file's content is the commit's: a temporary index of the commit (no stat data) has git hash every file
+    again, filters off (a raw file under an lfs attribute is hashed as it is); an LFS pointer's file is its sha256 (or the
+    pointer bytes themselves when not pulled);
+  - no untracked and no ignored file (prepare itself leaves none - measured on a full-size candidate, kova_kovaweb_1216_fix1);
+  - every submodule (recursively) checked out at its gitlink, checked the same way;
+  - guard_gap(folder) is None.
+  A git error, or more than CHECK_TIMEOUT for all of it, fails it as well."""
+  folder = Path(folder)
+  deadline = time.monotonic() + CHECK_TIMEOUT
   try:
-    head = git(tmp, "rev-parse", "HEAD").strip()
-    tree = git(tmp, "rev-parse", "HEAD^{tree}").strip()
-    if head != commit or tree != git(tmp, "rev-parse", f"{commit}^{{tree}}").strip():
-      raise StageFailed("integrityFailed")
-    git(tmp, "ls-tree", "-r", "-t", "--full-tree", tree)
-    if git(tmp, "status", "--porcelain", "--ignore-submodules=none", "--untracked-files=no").strip():
-      raise StageFailed("integrityFailed")
-    for line in git(tmp, "submodule", "status", "--recursive").splitlines():
-      if line[:1] in ("+", "-", "U"):
-        raise StageFailed("integrityFailed")
-  except (subprocess.SubprocessError, OSError) as exc:
-    raise StageFailed("integrityFailed") from exc
-  return tree
+    if not (isinstance(commit, str) and link_switch.SHA.fullmatch(commit)) or not isinstance(tree, str):
+      raise StageFailed("integrityFailed", "head")
+    if _check_git(folder, deadline, "rev-parse", "--verify", "HEAD").decode().strip() != commit:
+      raise StageFailed("integrityFailed", "head")
+    if _check_git(folder, deadline, "rev-parse", "--verify", "HEAD^{tree}").decode().strip() != tree:
+      raise StageFailed("integrityFailed", "tree")
+    with tempfile.TemporaryDirectory(prefix="check-", dir=scratch) as work:
+      _check_files(folder, commit, Path(work), "", deadline)
+  except StageFailed:
+    raise
+  except subprocess.TimeoutExpired as exc:
+    raise StageFailed("integrityFailed", "timeout") from exc
+  except (subprocess.SubprocessError, OSError, ValueError, IndexError) as exc:
+    raise StageFailed("integrityFailed", "gitError") from exc
+  gap = guard_gap(folder)
+  if gap is not None:
+    raise StageFailed("guardUnsupported", gap)
 
 
 def _drop_stock_update(params) -> None:
@@ -364,7 +479,8 @@ def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None,
       _lfs(repo, tmp)
       if tamper is not None:
         tamper(tmp)  # tests only: a broken checkout
-      tree = verify(tmp, target)
+      tree = git(tmp, "rev-parse", "--verify", f"{target}^{{tree}}").strip()
+      check_candidate(tmp, target, tree, scratch=r)  # the check boot makes again right before the swap
       if free(r) < MARGIN:
         raise StageFailed("noSpace")
       _check_cancel(r)
@@ -439,31 +555,39 @@ def _refuse(r: Path, record: dict, exc: StageFailed) -> None:
 
 def boot(repo, *, r=None, params_root=None) -> bool:
   """Put a ready candidate in place of the running folder (before anything runs from it). True: swapped (the launch script
-  starts again from the new folder)."""
+  starts again from the new folder).
+  KOVA kova_kovaweb_1216_fix1: the stage lock (prepare's) is held from the check to the renames - a busy lock leaves the
+  candidate for the next boot (bootDeferred); the candidate check of prepare is made again right before the swap
+  (check_candidate: a candidate changed after prepare, or one an older prepare made of a version without the guard, is not
+  swapped in), and the running commit must read (the guard's way back is written from it)."""
   repo, r = Path(repo), Path(r or root())
+  if _read_json(r / RECORD) is None or not (r / NEXT).is_dir():
+    return False
+  with open(r / "lock", "a") as lock:
+    try:
+      fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+      write_state({**(read_state(r) or {}), "bootDeferred": "busy"}, r)  # nothing changes now; the next boot looks again
+      return False
+    return _swap(repo, r, params_root)
+
+
+def _swap(repo: Path, r: Path, params_root) -> bool:
   record, candidate = _read_json(r / RECORD), r / NEXT
   if record is None or not candidate.is_dir():
     return False
   try:
-    head = git(candidate, "rev-parse", "HEAD").strip()
-    tree = git(candidate, "rev-parse", "HEAD^{tree}").strip()
-  except (subprocess.SubprocessError, OSError):
-    head = tree = None
-  if head != record.get("commit") or tree != record.get("tree"):
-    (r / RECORD).unlink(missing_ok=True)
-    write_state({"phase": "failed", "reason": "integrityFailed", "branch": record.get("branch"), "commit": record.get("commit")}, r)
-    return False
-  gap = guard_gap(candidate)
-  if gap is not None:  # a candidate an older prepare made of a version without the guard: it could not go back by itself
-    _refuse(r, record, StageFailed("guardUnsupported", gap))
+    check_candidate(candidate, record.get("commit"), record.get("tree"), scratch=r)
+    try:
+      before = link_switch.checkout(repo)
+    except (subprocess.SubprocessError, OSError) as exc:
+      raise StageFailed("integrityFailed", "runningHead") from exc
+  except StageFailed as exc:
+    _refuse(r, record, exc)
     return False
   if (r / PREVIOUS).exists():
     write_state({"phase": "failed", "reason": "previousPending", "branch": record.get("branch"), "commit": record.get("commit")}, r)
     return False
-  try:
-    before = link_switch.checkout(repo)
-  except (subprocess.SubprocessError, OSError):
-    before = (None, None)
   before_pin = link_switch.read_pin(repo)
   # the guard sources of the running version, read before its folder moves
   guard_sources = {"guard.py": Path(__file__).read_bytes(), "link_switch.py": Path(link_switch.__file__).read_bytes()}
@@ -479,8 +603,7 @@ def boot(repo, *, r=None, params_root=None) -> bool:
   directory.mkdir(parents=True, exist_ok=True)
   for name, data in guard_sources.items():
     (directory / name).write_bytes(data)
-  if before[0] is not None:
-    link_switch._write(directory / "previous", link_switch._line(before))
+  link_switch._write(directory / "previous", link_switch._line(before))  # arms the guard of the new launch_chffrplus.sh
   link_switch._write(directory / link_switch.PREVIOUS_PIN, link_switch._line(before_pin))
   link_switch._put_pin(directory, (record["commit"], record["branch"]) if record.get("pinned") else None)
   _write_json(directory / SWAP, {"previousDir": str(r / PREVIOUS), "before": list(before), "commit": record["commit"],
