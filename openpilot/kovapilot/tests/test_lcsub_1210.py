@@ -33,7 +33,12 @@ NEW_TITLE = {"ko": "자동 차선 변경 원터치 방향지시등 유지", "en"
 OLD_TITLE = {"ko": "차선 변경 시도 대기시 원터치 방향지시등 유지", "en": "Keep a one-touch turn signal on while a lane change waits"}
 # sha256 of the canonical JSON (sort_keys, ensure_ascii=False, separators (",", ":")) of
 # `git show 4b091e360:openpilot/kovapilot/config/kova_params.json` (kova_lcsub_1210, worker 12/10 16:3x)
-OLD_CATALOG_SHA256 = "0381229124ac056902c28134d7730a8d2c1622d075445ef74bf2dd569e7e75e7"
+# KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): be60b9b96 [전달 ①] gave every
+# setting of the catalog when it takes effect (applyTiming, and immediateValues where only some values apply now), so the
+# 4b091e360 catalog rebuilt from today's file carries those two fields too: 0381229124ac056902c28134d7730a8d2c1622d075445ef74bf2dd569e7e75e7
+# -> b9ee6701f8c80bd89623942949addf191dd4a6d31362088f003470aa9b955305. Without the two fields it is the old hash byte for byte
+# (worker 12/17 00:4x, move/out/pin_new.json). KOVA: 설정마다 적용 시점 두 칸(be60b9b96)이 더해져 새 해시, 두 칸 빼면 옛 해시 그대로.
+OLD_CATALOG_SHA256 = "b9ee6701f8c80bd89623942949addf191dd4a6d31362088f003470aa9b955305"
 # KOVA kova_teslanavlimitimpl_1211 (janpoo 10:35:47 '1. A'): the road limit sync dependency and text of 4b091e360. KOVA: 옛 조건·글
 OLD_ROAD_LIMIT_SYNC_DEPENDENCY = {"condition": "openpilotCruiseSpeedOwner", "title": {"ko": "KOVA 크루즈 설정속도 제어", "en": "KOVA cruise set speed control"}}
 OLD_ROAD_LIMIT_SYNC_DESCRIPTION = {"ko": "".join((

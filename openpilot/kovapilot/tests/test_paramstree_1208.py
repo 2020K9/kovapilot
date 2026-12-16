@@ -73,10 +73,15 @@ TREE = {
            ("steering.lane_change_one_touch_tap_off", 102, None, "labs.enabled")],  # kova_adrvhold2_1209: new setting
 }
 # f562984aa kova_params.json, sha256 of json.dumps(definition, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+# KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): the hands-off warning removal
+# now says when it takes effect (be60b9b96 [전달 ①]: applyTiming "reboot", janpoo 12/16 09:06 '재부팅 후 적용 즈시적용만 구분'):
+# 70f7141ae490fa8b47ddab8ace82e8ed761892d2e82a2bc593a013cf5f5ed8ef -> dadd536ae9390f9cca867345ab57dfc7d2a1896519d1d1cafd93bd59ed61a042.
+# Without that field it is the f562984aa hash byte for byte (worker 12/17 00:4x, move/out/pin_new.json).
+# KOVA: 적용 시점 칸(be60b9b96)이 더해져 새 해시, 그 칸 빼면 f562984aa 해시 그대로.
 LFA_SHA256 = {
   "steering.stock_hda_sync": "a450fe18e6195a39ba4be0b11efe6db4668e893b65c3060ac051ab7bac647f53",
   "steering.stock_hda_road_override": "3c1d861429eb4989a32d4db971e9458368ca7f826c969758c196060494e23f13",
-  "steering.stock_hands_off_clear": "70f7141ae490fa8b47ddab8ace82e8ed761892d2e82a2bc593a013cf5f5ed8ef",
+  "steering.stock_hands_off_clear": "dadd536ae9390f9cca867345ab57dfc7d2a1896519d1d1cafd93bd59ed61a042",
   "stockHdaSyncCapable": "1c49da604e7d6b9e0276b5f9a9bbc2d2ad56309dc75c6046c1151388288979be",
   "handsOffClearCapable": "8ddbd4d9ffbeb16889658fa0632045229a078711712db9740884a240a1da25cf",
 }
