@@ -85,7 +85,7 @@ def test_card_flags_on_openpilot_longitudinal_can():
 
 
 def test_card_sets_the_main_flag_before_the_pedal_flag():
-  with open(os.path.join(ROOT, "openpilot/selfdrive/car/card.py"), encoding="utf-8") as f:
+  with open(os.path.join(ROOT, "openpilot/kovapilot/addon/card.py"), encoding="utf-8") as f:
     src = f.read()
   a = src.index("apply_always_on_lateral(self.CP, read_always_on_steering(")
   b = src.index("apply_can_main_steer(self.CP)")

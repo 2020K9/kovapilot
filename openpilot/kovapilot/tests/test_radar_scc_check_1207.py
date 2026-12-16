@@ -23,6 +23,7 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
 from openpilot.cereal import messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.kovapilot.bridges.auto_engage_runtime import AutoEngageRuntime
@@ -200,7 +201,7 @@ def device(monkeypatch):
   monkeypatch.setattr(messaging, "sub_sock", lambda *args, **kwargs: None)
   monkeypatch.setattr(messaging, "SubMaster", lambda *args, **kwargs: SimpleNamespace())
   monkeypatch.setattr(messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(sock={"sendcan": None}))
-  monkeypatch.setattr(card, "publish_applied_cruise_sync", lambda enabled: None)
+  monkeypatch.setattr(kova_card, "publish_applied_cruise_sync", lambda enabled: None)
   monkeypatch.setattr(card.messaging, "recv_one_retry", lambda sock: SimpleNamespace(can=[1]))
   with OpenpilotPrefix():
     params = Params()
@@ -243,7 +244,7 @@ def test_card_step_feeds_the_check_until_it_is_over(device, monkeypatch):
     if c.radar_scc_check is not None and c.radar_scc_check.update([(t, frames)], CAR_MODE):
       c.radar_scc_check = None
   assert check.result == "moved" and c.radar_scc_check is None and check.writes == 1
-  src = Path(card.__file__).read_text()
+  src = Path(card.__file__).read_text() + Path(kova_card.__file__).read_text()  # kova_up10_1215 3부: card + its addon
   assert "if self.radar_scc_check is not None and self.radar_scc_check.update(can_list, self.sm['pandaStates']):" in src
   assert "kova_radar_scc_moved=read_radar_scc_moved(self.params))" in src
 

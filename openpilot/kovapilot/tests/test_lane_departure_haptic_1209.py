@@ -327,7 +327,7 @@ def test_read_setting():
 
 
 def test_card_applies_it_once_per_session():
-  card = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  card = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   green = card.index("apply_stock_lfa_green(self.CP, True)")
   ldw = card.index("apply_lane_departure_haptic(self.CP, read_lane_departure_haptic(KovaParamsStore(ParamsKovaParamsBackend(self.params))))")
   assert green < ldw < card.index("apply_auto_blinker(self.CP")

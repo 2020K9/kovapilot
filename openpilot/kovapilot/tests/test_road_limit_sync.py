@@ -18,6 +18,7 @@ import pytest
 
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.constants import CV
 from openpilot.kovapilot.bridges.cruise_accelerator_sync import CruiseAcceleratorSyncBridge
 from openpilot.kovapilot.bridges.road_limit_sync import (LIMIT_TIMEOUT_NS, RoadLimitSyncBridge, read_road_limit_sync,
@@ -79,7 +80,7 @@ class Card:
     instance.sm = SubMaster(carControl=car.CarControl(enabled=False), onroadEvents=[])
     instance.RI = SimpleNamespace(update=lambda _: None)
     monkeypatch.setattr(card, "can_capnp_to_list", lambda _: [])
-    monkeypatch.setattr(card, "REPLAY", False)
+    monkeypatch.setattr(kova_card, "REPLAY", False)
     monkeypatch.setattr(card.messaging, "drain_sock_raw", lambda *args, **kwargs: [b"CAN"])
     monkeypatch.setattr(card.time, "monotonic_ns", lambda: self.now)
     self.car = instance

@@ -65,7 +65,7 @@ def test_kept_camera_turns_road_class_on():
 
 
 def test_card_wires_the_kept_camera_road_class():
-  src = (Path(__file__).parents[2] / "selfdrive" / "car" / "card.py").read_text()
+  src = (Path(__file__).parents[2] / "kovapilot" / "addon" / "card.py").read_text()
   # kova_paramstree2_1208: no setting - the road class is on with the sync at every start, after it (the on path as before)
   assert "apply_stock_hda_road(self.CP, True)" in src and "read_stock_hda_road" not in src
   assert src.index("apply_stock_hda_sync(self.CP, True)") < src.index("apply_stock_hda_road(self.CP, True)")

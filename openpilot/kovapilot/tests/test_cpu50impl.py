@@ -94,7 +94,7 @@ def test_radar_tracks_step_like_card(monkeypatch):
 
 
 def test_card_decodes_radar_only_when_told():
-  src = _src("selfdrive/car/card.py")
+  src = _src("selfdrive/car/card.py") + _src("kovapilot/addon/card.py")  # kova_up10_1215 3부: card + its addon
   assert "self.RI.update(can_list) if self.decode_radar else None" in src
   assert "self.decode_radar = radar_in_card(self.CP) if decode_radar is None else decode_radar" in src
   assert "'radarTracks'" not in src.split("self.pm = messaging.PubMaster(")[1].split(")")[0]

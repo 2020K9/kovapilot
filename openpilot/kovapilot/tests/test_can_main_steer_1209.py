@@ -112,7 +112,7 @@ def test_card_flag_on_supported_cars_whatever_the_settings():
 
 
 def test_card_sets_it_once_per_session_after_always_on():
-  with open(os.path.join(ROOT, "openpilot/selfdrive/car/card.py"), encoding="utf-8") as f:
+  with open(os.path.join(ROOT, "openpilot/kovapilot/addon/card.py"), encoding="utf-8") as f:
     src = f.read()
   a = src.index("apply_always_on_lateral(self.CP, read_always_on_steering(")
   b = src.index("apply_can_main_steer(self.CP)")

@@ -4,6 +4,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.kovapilot.bridges.cruise_accelerator_sync import CruiseAcceleratorSyncBridge
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.kovapilot.longitudinal.resume_set_speed import ResumeSetSpeed
 from openpilot.selfdrive.car import card
 from openpilot.selfdrive.car.cruise import VCruiseHelper
@@ -57,8 +58,8 @@ def make_car(monkeypatch, *, passive=False, initialized_prev=True, control_alive
   instance.pm = SimpleNamespace(send=lambda name, msg: events.append(('send', name, msg)))
   can_list = [(1, [(0xEA, b'\x01' * 24, 0)])]
   monkeypatch.setattr(card, 'can_capnp_to_list', lambda _: can_list)
-  monkeypatch.setattr(card, 'can_list_to_can_capnp', lambda msgs, msgtype, valid: (msgtype, tuple(msgs), valid))
-  monkeypatch.setattr(card, 'REPLAY', False)
+  monkeypatch.setattr(kova_card, 'can_list_to_can_capnp', lambda msgs, msgtype, valid: (msgtype, tuple(msgs), valid))
+  monkeypatch.setattr(kova_card, 'REPLAY', False)
   monkeypatch.setattr(card.messaging, 'drain_sock_raw', lambda *args, **kwargs: [b'CAN'])
   return instance, events, can_list
 

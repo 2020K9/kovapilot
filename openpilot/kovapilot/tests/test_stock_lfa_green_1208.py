@@ -66,14 +66,14 @@ def test_flag_bit_is_free_and_fits_int16():
 
 def test_read_setting():
   # kova_paramstree2_1208: no saved value is read - card turns it on at every start (the on path of a saved 1 before)
-  card = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  card = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   assert "apply_stock_lfa_green(self.CP, True)" in card and "read_stock_lfa_green" not in card
   cp = _cp()
   assert apply_stock_lfa_green(cp, True) and cp.alternativeExperience & GREEN
 
 
 def test_card_applies_it_once_per_session_next_start():
-  card = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  card = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   hands_off = card.index("apply_stock_hands_off_clear(self.CP, read_stock_hands_off_clear(")
   green = card.index("apply_stock_lfa_green(self.CP, True)")  # kova_paramstree2_1208: no setting to read (always on)
   assert hands_off < green < card.index("apply_auto_blinker(self.CP")

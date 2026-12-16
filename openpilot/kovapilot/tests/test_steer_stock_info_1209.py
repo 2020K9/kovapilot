@@ -82,7 +82,7 @@ def test_flag_bit_is_free_and_fits_int16():
 
 
 def test_card_sets_it_once_per_start_without_a_setting():
-  card = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  card = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   ldw = card.index("apply_lane_departure_haptic(self.CP, read_lane_departure_haptic(")
   info = card.index("apply_steer_stock_info(self.CP, True)")
   assert ldw < info < card.index("apply_auto_blinker(self.CP")

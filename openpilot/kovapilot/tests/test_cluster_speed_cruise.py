@@ -8,6 +8,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.kovapilot.bridges.cruise_accelerator_sync import CruiseAcceleratorSyncBridge
 from openpilot.kovapilot.longitudinal.resume_set_speed import ResumeSetSpeed
 from openpilot.kovapilot.gateway.telemetry import road_scene
@@ -51,7 +52,7 @@ def make_car(monkeypatch, *, pcm=False):
   instance.sm = SubMaster(carControl=car.CarControl(enabled=False), onroadEvents=[])
   instance.RI = SimpleNamespace(update=lambda _: None)
   monkeypatch.setattr(card, "can_capnp_to_list", lambda _: [])
-  monkeypatch.setattr(card, "REPLAY", False)
+  monkeypatch.setattr(kova_card, "REPLAY", False)
   monkeypatch.setattr(card.messaging, "drain_sock_raw", lambda *args, **kwargs: [b"CAN"])
 
   def step(wheel_kph, cluster_kph=None, *, enabled=True, pressed=False, buttons=()):

@@ -312,7 +312,7 @@ def test_card_sets_the_panda_flag_only_with_the_switch_the_turn_signal_flag_and_
 
 
 def test_card_applies_it_once_after_the_turn_signal_flag():
-  src = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  src = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   call = "apply_adrv_blinker_hold(self.CP, read_adrv_blinker_hold(self.params, self.CP))"  # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가')
   assert src.count(call) == 1
   assert src.index("apply_auto_blinker(self.CP, read_auto_blinker_mode(self.params))") < src.index(call)

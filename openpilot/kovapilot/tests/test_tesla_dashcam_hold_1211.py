@@ -22,6 +22,7 @@ from opendbc.car.tesla.tests.test_tesla_hw45_dm_button_1210 import D, N, P, PRES
 from opendbc.car.tesla.tests.test_tesla_hw45_lateral_1210 import gen2_CP
 from opendbc.car.tesla.values import CANBUS, CAR, TeslaKovaFlags
 from openpilot.cereal import messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 import openpilot.system.manager.manager as manager
@@ -148,7 +149,7 @@ def device(monkeypatch):
   monkeypatch.setattr(messaging, "sub_sock", lambda *args, **kwargs: None)
   monkeypatch.setattr(messaging, "SubMaster", lambda *args, **kwargs: SimpleNamespace())
   monkeypatch.setattr(messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(sock={"sendcan": None}))
-  monkeypatch.setattr(card, "publish_applied_cruise_sync", lambda enabled: None)
+  monkeypatch.setattr(kova_card, "publish_applied_cruise_sync", lambda enabled: None)
   with OpenpilotPrefix():
     manager.main()
     yield Params()

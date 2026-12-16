@@ -24,6 +24,7 @@ from opendbc.car.tesla.values import CANBUS, CAR
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 from opendbc.safety.tests.libsafety import libsafety_py
 from openpilot.cereal import messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 import openpilot.system.manager.manager as manager
@@ -42,7 +43,7 @@ def device(monkeypatch):
   monkeypatch.setattr(messaging, "sub_sock", lambda *args, **kwargs: None)
   monkeypatch.setattr(messaging, "SubMaster", lambda *args, **kwargs: SimpleNamespace())
   monkeypatch.setattr(messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(sock={"sendcan": None}))
-  monkeypatch.setattr(card, "publish_applied_cruise_sync", lambda enabled: None)
+  monkeypatch.setattr(kova_card, "publish_applied_cruise_sync", lambda enabled: None)
   with OpenpilotPrefix():
     manager.main()
     yield Params()

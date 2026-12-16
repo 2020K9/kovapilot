@@ -19,6 +19,7 @@ from opendbc.car.hyundai.interface import CarInterface
 from opendbc.car.hyundai.values import CANFD_ANGLE_LONGITUDINAL_PROFILE, CANFD_ANGLE_STEERING_PROFILE, CAR
 from opendbc.car.structs import CarParams, car
 from openpilot.cereal import log, messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.params import ParamKeyFlag, ParamKeyType, Params
 from openpilot.common.prefix import OpenpilotPrefix
 import openpilot.system.manager.manager as manager
@@ -235,7 +236,7 @@ def device(monkeypatch):
   monkeypatch.setattr(messaging, "sub_sock", lambda *args, **kwargs: None)
   monkeypatch.setattr(messaging, "SubMaster", lambda *args, **kwargs: SimpleNamespace())
   monkeypatch.setattr(messaging, "PubMaster", lambda *args, **kwargs: SimpleNamespace(sock={"sendcan": None}))
-  monkeypatch.setattr(card, "publish_applied_cruise_sync", lambda enabled: None)
+  monkeypatch.setattr(kova_card, "publish_applied_cruise_sync", lambda enabled: None)
   with OpenpilotPrefix():
     manager.main()
     yield Params()

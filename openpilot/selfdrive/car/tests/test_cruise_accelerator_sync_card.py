@@ -5,6 +5,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.kovapilot.bridges.cruise_accelerator_sync import CruiseAcceleratorSyncBridge
@@ -44,7 +45,7 @@ def test_card_publishes_synced_setpoints_only_on_valid_release(monkeypatch, bloc
   instance.sm = SubMaster(carControl=instance.CC_prev, onroadEvents=[])
   instance.RI = SimpleNamespace(update=lambda _: None)
   monkeypatch.setattr(card, 'can_capnp_to_list', lambda _: [])
-  monkeypatch.setattr(card, 'REPLAY', False)
+  monkeypatch.setattr(kova_card, 'REPLAY', False)
 
   def step(speed_kph, pressed, *, long_active=False, can_received=True):
     instance.sm['carControl'].longActive = long_active
@@ -149,7 +150,7 @@ def test_card_publishes_the_set_speed_while_the_pedal_is_held(monkeypatch):
   instance.sm = SubMaster(carControl=instance.CC_prev, onroadEvents=[])
   instance.RI = SimpleNamespace(update=lambda _: None)
   monkeypatch.setattr(card, "can_capnp_to_list", lambda _: [])
-  monkeypatch.setattr(card, "REPLAY", False)
+  monkeypatch.setattr(kova_card, "REPLAY", False)
   monkeypatch.setattr(card.messaging, "drain_sock_raw", lambda *args, **kwargs: [b"CAN"])
 
   def step(speed_kph, pressed, *, long_active=False):

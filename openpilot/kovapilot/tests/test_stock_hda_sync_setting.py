@@ -56,7 +56,7 @@ def test_setting_off_leaves_other_flags():
 
 def test_read_setting():
   # kova_paramstree2_1208: no saved value is read - card turns it on at every start (the on path of a saved 1 before)
-  card = (Path(__file__).parents[2] / "selfdrive" / "car" / "card.py").read_text()
+  card = (Path(__file__).parents[2] / "kovapilot" / "addon" / "card.py").read_text()
   assert "apply_stock_hda_sync(self.CP, True)" in card and "read_stock_hda_sync" not in card
   cp = _cp()
   assert apply_stock_hda_sync(cp, True) and _set(cp)

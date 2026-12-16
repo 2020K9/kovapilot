@@ -127,7 +127,7 @@ def _old_flags(cp, sync, road, green):
 
 
 def test_2_card_asks_for_them_without_reading_a_setting():
-  card = (REPO / "openpilot/selfdrive/car/card.py").read_text()
+  card = (REPO / "openpilot/kovapilot/addon/card.py").read_text()
   calls = ("apply_stock_hda_sync(self.CP, True)", "apply_stock_hda_road(self.CP, True)", "apply_stock_hands_off_clear(self.CP",
            "apply_stock_lfa_green(self.CP, True)", "apply_auto_blinker(self.CP")
   assert all(card.count(call) == 1 for call in calls)

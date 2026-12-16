@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 import openpilot.cereal.messaging as messaging
+from openpilot.kovapilot.addon import card as kova_card  # kova_up10_1215 3부: card's KOVA part moved there
 from openpilot.cereal import log
 from opendbc.can import CANPacker
 from opendbc.car.hyundai.hyundaicanfd import CanBus
@@ -499,7 +500,7 @@ def card_for(p, gas, sync0, road=True):
 
 
 def test_params_thread_reads_the_settings_once_same_values(tmp_path, monkeypatch):
-  monkeypatch.setattr(card, "REPLAY", True)  # no applied-setting file
+  monkeypatch.setattr(kova_card, "REPLAY", True)  # no applied-setting file
   monkeypatch.setattr(card.time, "sleep", lambda s: None)
   reads = []
   saved_bytes = kova_params_cache.CachedKovaValues._saved_bytes
