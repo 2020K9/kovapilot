@@ -69,8 +69,12 @@ def git_part(repo, *, stage_root=None, spawn=git_stage.spawn, ls_remote=None):
 
   async def cancel(request: web.Request) -> web.Response:
     await read_json(request)
-    await asyncio.to_thread(git_stage.cancel, stage)
-    return answer(await asyncio.to_thread(document, False))
+    # KOVA kovaweb_1216 Git 통합(부모 12/16): 취소 답을 그대로 넘김 — 받았는지는 git_stage.cancel 만 앎(상태를 다시 읽으면 준비 중 취소도
+    # 'preparing' 으로만 보임). cancelRequested: 준비 중 취소를 받음(그 판은 다음 부팅에 안 들어감) · cancelDeferred 'busy': 못 받음(다시).
+    reply = await asyncio.to_thread(git_stage.cancel, stage) or {}
+    doc = await asyncio.to_thread(document, False)
+    doc["cancel"] = {"cancelRequested": reply.get("cancelRequested") is True, "cancelDeferred": reply.get("cancelDeferred")}
+    return answer(doc)
 
   def attach(app: web.Application):
     app.router.add_get("/api/git", get_git)

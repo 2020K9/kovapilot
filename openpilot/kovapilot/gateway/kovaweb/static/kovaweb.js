@@ -76,12 +76,17 @@ const STAGE_REASON = {
   startTimeout: "새 판이 3분 안에 켜지지 않았습니다",
   rollback: "되돌렸습니다",
 };
-// the detail of a failed candidate check (git_stage.check_candidate) and of a boot that left the candidate for the next one
-// (bootDeferred) - test_kovaweb_screen_text_1216
+// the detail of a failed candidate check (git_stage.check_candidate: integrityFailed) and of a large-file failure (lfsFailed)
+// - test_kovaweb_screen_text_1216. KOVA kovaweb_1216 Git 통합(부모 12/16): 비서실장님 Git 고침 d6ca64075·e9b257a45·2b5900996 의
+// 새 낱말(trackedMode·trackedType·symlinkContent·trustedClientMissing·trustedClientFailed·payloadMissing) 더함. 부팅이 바빠 미룬
+// 기록(bootDeferred)은 이제 안 써서(다음 부팅이 조용히 다시 봄) 그 글은 뺌.
 const STAGE_DETAIL = {
   head: "준비한 판의 커밋이 기록과 다릅니다",
   tree: "준비한 판의 파일 목록(트리)이 커밋과 다릅니다",
   trackedContent: "커밋에 있는 파일의 내용이 바뀌었습니다",
+  trackedMode: "커밋에 있는 파일의 실행 권한이 다릅니다",
+  trackedType: "커밋에 있는 파일의 종류(파일·링크·폴더)가 다릅니다",
+  symlinkContent: "링크가 가리키는 곳이 커밋과 다릅니다",
   untrackedFile: "커밋에 없는 파일이 더해져 있습니다",
   ignoredFile: "무시 목록에 든 파일이 더해져 있습니다",
   lfsContent: "큰 파일(LFS)의 내용이 커밋과 다릅니다",
@@ -90,9 +95,24 @@ const STAGE_DETAIL = {
   gitError: "검사하다 Git 오류가 났습니다",
   timeout: "검사가 5분 안에 끝나지 않았습니다",
   runningHead: "지금 판의 커밋을 읽지 못했습니다",
+  trustedClientMissing: "큰 파일 받기 도구(지금 판의 lfs.py)가 없거나 믿을 수 없습니다",
+  trustedClientFailed: "큰 파일 받기 도구(지금 판의 lfs.py)가 실패했습니다(연결·시간 초과 등)",
+  payloadMissing: "꼭 필요한 큰 파일을 받지 못해 포인터만 남았습니다",
 };
-const STAGE_DEFERRED = {
-  busy: "이번 부팅 때 다른 준비가 돌고 있어 바꾸지 않았습니다(다음 부팅 때 다시 봅니다)",
+// the gap of a version without the rollback guard (git_stage.guard_gap: "<스크립트>:<낱말>", reason guardUnsupported)
+// - test_kovaweb_screen_text_1216
+const GUARD_GAP = {
+  missing: "파일이 없습니다",
+  notExecutable: "실행 권한이 없습니다",
+  dir: "보호 코드가 쓸 폴더 줄이 없거나 여러 번입니다",
+  guardBlock: "되돌림 보호 코드가 알려진 꼴과 다르거나 여러 번입니다",
+  order: "보호 코드의 줄 순서가 다릅니다(폴더 줄 → 보호 코드 → manager 차례여야 함)",
+  manager: "manager.py 를 켜는 줄이 없습니다",
+  chain: "launch_chffrplus.sh 를 부르지 않습니다",
+};
+// the answer of a cancel that was not taken (git_stage.cancel cancelDeferred) - test_kovaweb_screen_text_1216
+const CANCEL_DEFERRED = {
+  busy: "지금은 취소를 받지 못했습니다 — 잠시 뒤 다시 눌러 주세요",
 };
 // the boot apply of reserved values that did not finish (KovaParamsStore.apply_problem, settings document reservedApply)
 const RESERVED_APPLY = {
@@ -293,9 +313,8 @@ function renderGit(doc) {
   let text = STAGE_TEXT[stage.phase] || stage.phase;
   if (stage.branch) text += " · " + stage.branch + " " + (stage.commit || "").slice(0, 12);
   if (stage.reason) text += " · " + (STAGE_REASON[stage.reason] || stage.reason);
-  if (stage.detail) text += " (" + (STAGE_DETAIL[stage.detail] || stage.detail) + (stage.path ? " · " + stage.path : "") + ")";
+  if (stage.detail) text += " (" + stageDetail(stage) + (stage.path ? " · " + stage.path : "") + ")";
   if (stage.checkedAt === "boot") text += " · 부팅 직전 검사에서 지금 판 그대로 둠";
-  if (stage.bootDeferred) text += " · " + (STAGE_DEFERRED[stage.bootDeferred] || stage.bootDeferred);
   box.textContent = text;
   box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
     stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
@@ -312,6 +331,13 @@ function renderGit(doc) {
   }
 }
 
+// a guard gap reads "<스크립트> — <글>"; every other detail is one word of STAGE_DETAIL
+function stageDetail(stage) {
+  const gap = stage.reason === "guardUnsupported" ? /^([\w.]+):(\w+)$/.exec(stage.detail) : null;
+  if (gap) return gap[1] + " — " + (GUARD_GAP[gap[2]] || gap[2]);
+  return STAGE_DETAIL[stage.detail] || stage.detail;
+}
+
 async function loadGit(refresh) { renderGit(await api("/api/git" + (refresh ? "?branches=1" : ""))); }
 
 async function gitPrepare() {
@@ -325,9 +351,17 @@ async function gitPrepare() {
   } catch (e) { message(e.message, "error"); }
 }
 
+// KOVA kovaweb_1216 Git 통합(부모 12/16): 취소 답이 받았는지를 말함 — 못 받음(cancelDeferred)이면 다시 누르라고, 준비 중 취소를
+// 받았으면(cancelRequested) 멈추는 중이며 다음 부팅에 안 들어감을, 그 밖에는 취소함을.
 async function gitCancel() {
-  try { renderGit(await api("/api/git/cancel", {})); message("준비한 판을 취소했습니다.", "success"); }
-  catch (e) { message(e.message, "error"); }
+  try {
+    const doc = await api("/api/git/cancel", {});
+    renderGit(doc);
+    const answer = doc.cancel || {};
+    if (answer.cancelDeferred) message(CANCEL_DEFERRED[answer.cancelDeferred] || answer.cancelDeferred, "warning");
+    else if (answer.cancelRequested) message("취소를 받았습니다 — 준비를 멈추는 중이며, 이 판은 다음 부팅에 들어가지 않습니다.", "success");
+    else message("준비한 판을 취소했습니다.", "success");
+  } catch (e) { message(e.message, "error"); }
 }
 
 // ---- network ----
