@@ -24,7 +24,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from openpilot.common.params import Params
 from openpilot.kovapilot.config.kova_params import KovaParamsStore
 from openpilot.kovapilot.gateway import lab_access, lan
-from openpilot.kovapilot.gateway.app import create_app
+from openpilot.kovapilot.gateway.app import LINK_READ_ONLY_MESSAGE, create_app
 from openpilot.kovapilot.gateway.lab_access import (
   KEY_FILE, KEYS_PARAM, RETIRED_FILE, SSH_PARAM, LabAccess, LabAccessUnavailable, keep_owner, key_state, load_keys, plan_install,
   read_line,
@@ -42,6 +42,12 @@ KEY_DATA = KEY_LINE.split(b" ")[1]
 # `ssh-keygen -lf` of the key line on the worker (2026-12-04 19:1x): 256 SHA256:U58b... openclaw-kova-device (ED25519)
 FINGERPRINT = "SHA256:U58bSa6oK3EGyBts1ipHk8ZOxgBP8EbGvea0+mX8uXA"
 HOSTNAME = "comma-1a2b3c4d"
+# KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): POST /v1/lab-access/install is a
+# KovaLink write, refused for every client before anything of it runs (0c2388259 [전달 ②], janpoo 12/16 09:01): these tests keep
+# their scenes and now expect that refusal with the keys file and SSH as they were. The key goes in from kovaweb
+# (test_kovaweb_network_1216::test_lab_key_while_driving_from_the_page), GET /v1/lab-access reads as before.
+# KOVA: 링크 설치는 403 link_read_only · 키 파일·SSH 그대로(기기 바뀜 0) · 설치는 kovaweb · 읽기는 그대로.
+REFUSED = {"error": {"code": "link_read_only", "message": LINK_READ_ONLY_MESSAGE}}
 
 
 def _string(data: bytes) -> bytes:
@@ -171,7 +177,7 @@ def test_the_current_key_listed_as_retired_is_refused(tmp_path, monkeypatch):
   async def check(client):
     for method in ("GET", "POST"):
       status, body, _ = await call(client, method)
-      assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+      assert (status, body["error"]["code"]) == ((503, "lab_access_unavailable") if method == "GET" else (403, "link_read_only"))
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before and ssh_file(params) is None
 
@@ -195,7 +201,7 @@ def test_a_wrong_key_file_answers_503_and_writes_nothing(tmp_path, monkeypatch, 
   async def check(client):
     for method in ("GET", "POST"):
       status, body, _ = await call(client, method)
-      assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+      assert (status, body["error"]["code"]) == ((503, "lab_access_unavailable") if method == "GET" else (403, "link_read_only"))
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before and ssh_file(params) is None
 
@@ -207,11 +213,11 @@ def test_missing_key_files_answer_503(tmp_path, monkeypatch):
   async def check(client):
     for method in ("GET", "POST"):
       status, body, _ = await call(client, method)
-      assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+      assert (status, body["error"]["code"]) == ((503, "lab_access_unavailable") if method == "GET" else (403, "link_read_only"))
     lab.key_file.write_bytes(KEY_LINE + b"\n")
     lab.retired_file.unlink()
     status, body, _ = await call(client, "POST")
-    assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+    assert (status, body["error"]["code"]) == (403, "link_read_only")
     lab.retired_file.write_bytes(b"not a key\n")
     status, body, _ = await call(client, "GET")
     assert (status, body["error"]["code"]) == (503, "lab_access_unavailable"), "a retired line that is not a key"
@@ -273,20 +279,13 @@ def test_install_without_a_keys_file_writes_only_the_key_line(tmp_path, monkeypa
 
   async def check(client):
     status, body, headers = await call(client, "POST")
-    assert status == 200 and headers["Cache-Control"] == "no-store"
-    assert body == {
-      "key": {"state": "installed", "comment": "openclaw-kova-device", "fingerprint": FINGERPRINT},
-      "ssh": {"enabled": True, "user": "comma", "willEnable": False},
-      "hostname": HOSTNAME,
-      "tailscale": None,
-      "canChange": True,
-      "changed": {"added": True, "replaced": 0, "sshEnabled": True},
-    }
+    assert status == 403 and "Cache-Control" not in headers
+    assert body == REFUSED
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == KEY_LINE + b"\n"
-  assert params.get_bool(SSH_PARAM) is True
-  # one log line: the fingerprint and what changed, never a key or another line of the file
-  assert events == [("kova_lab_access_install", {"fingerprint": FINGERPRINT, "added": True, "replaced": 0, "sshEnabled": True})]
+  assert raw(params) is None
+  assert params.get_bool(SSH_PARAM) is False
+  # no install, no install log line
+  assert events == []
 
 
 @pytest.mark.parametrize("before, after", [
@@ -301,10 +300,10 @@ def test_install_appends_and_keeps_every_byte_before(tmp_path, monkeypatch, befo
 
   async def check(client):
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"] == {"added": True, "replaced": 0, "sshEnabled": False}
-    assert body["key"]["state"] == "installed"
+    assert status == 403 and body == REFUSED
+    assert "key" not in body
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == after
+  assert raw(params) == before != after and params.get_bool(SSH_PARAM) is True
 
 
 @pytest.mark.parametrize("present", [
@@ -321,8 +320,8 @@ def test_a_key_already_there_writes_nothing(tmp_path, monkeypatch, present):
 
   async def check(client):
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"] == {"added": False, "replaced": 0, "sshEnabled": False}
-    assert body["key"]["state"] == "installed"
+    assert status == 403 and body == REFUSED
+    assert "key" not in body
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before and ssh_file(params) == ssh_before
 
@@ -333,14 +332,14 @@ def test_install_twice_in_a_row_and_at_once_keeps_one_key_line(tmp_path, monkeyp
 
   async def check(client):
     first, second = await call(client, "POST"), await call(client, "POST")
-    assert [r[1]["changed"]["added"] for r in (first, second)] == [True, False]
-    assert raw(params).count(KEY_DATA) == 1
+    assert [(r[0], r[1]) for r in (first, second)] == [(403, REFUSED), (403, REFUSED)]
+    assert raw(params).count(KEY_DATA) == 0
     put_raw(params, GITHUB)
     both = await asyncio.gather(call(client, "POST"), call(client, "POST"))
-    assert sorted(r[1]["changed"]["added"] for r in both) == [False, True]
-    assert all(r[0] == 200 for r in both)
+    assert [r[1] for r in both] == [REFUSED, REFUSED]
+    assert all(r[0] == 403 for r in both)
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == GITHUB + b"\n" + KEY_LINE + b"\n"
+  assert raw(params) == GITHUB
 
 
 def test_a_body_is_not_read(tmp_path, monkeypatch):
@@ -348,11 +347,11 @@ def test_a_body_is_not_read(tmp_path, monkeypatch):
 
   async def check(client):
     status, body, _ = await call(client, "POST", data=b"{not json", headers=OWNER | {"Content-Type": "application/json"})
-    assert status == 200 and body["changed"]["added"] is True
+    assert status == 403 and body == REFUSED
     status, body, _ = await call(client, "POST", json={"key": "ssh-rsa AAAA other"})
-    assert status == 200 and body["changed"]["added"] is False
+    assert status == 403 and body == REFUSED
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == KEY_LINE + b"\n"
+  assert raw(params) is None
 
 
 # --- retired keys: by value only --------------------------------------------------------------------------------------
@@ -372,10 +371,10 @@ def test_a_retired_key_line_is_replaced_and_nothing_else_moves(tmp_path, monkeyp
     status, body, _ = await call(client, "GET")
     assert status == 200 and body["key"]["state"] == "outdated"
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["key"]["state"] == "installed"
-    assert body["changed"] == {"added": KEY_DATA not in before, "replaced": 1, "sshEnabled": False}
+    assert status == 403 and body == REFUSED
+    assert "changed" not in body
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == after
+  assert raw(params) == before != after
 
 
 def test_someone_elses_key_with_the_same_comment_stays(tmp_path, monkeypatch):
@@ -387,9 +386,9 @@ def test_someone_elses_key_with_the_same_comment_stays(tmp_path, monkeypatch):
     status, body, _ = await call(client, "GET")
     assert body["key"]["state"] == "missing", "a comment never makes a key ours"
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"]["replaced"] == 0
+    assert status == 403 and body == REFUSED
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == before + KEY_LINE + b"\n"
+  assert raw(params) == before
 
 
 def test_unreadable_and_crlf_lines_stay(tmp_path, monkeypatch):
@@ -411,9 +410,9 @@ def test_unreadable_and_crlf_lines_stay(tmp_path, monkeypatch):
     status, body, _ = await call(client, "GET")
     assert body["key"]["state"] == "missing"
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"] == {"added": True, "replaced": 0, "sshEnabled": True}
+    assert status == 403 and body == REFUSED
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  assert raw(params) == keep + KEY_LINE + b"\n"
+  assert raw(params) == keep
 
 
 def test_a_file_that_is_not_utf8_is_read_but_not_written(tmp_path, monkeypatch):
@@ -425,7 +424,7 @@ def test_a_file_that_is_not_utf8_is_read_but_not_written(tmp_path, monkeypatch):
     status, body, _ = await call(client, "GET")
     assert status == 200 and body["key"]["state"] == "missing"
     status, body, _ = await call(client, "POST")
-    assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+    assert (status, body["error"]["code"]) == (403, "link_read_only")
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before and ssh_file(params) is None
 
@@ -453,7 +452,8 @@ def test_status_reads_only_and_shows_the_three_states(tmp_path, monkeypatch):
       before = file_id(params)
       parked[0] = not parked[0]
       status, body, _ = await call(client, "GET")
-      assert (status, body["key"]["state"], body["canChange"]) == (200, state, parked[0])
+      # KovaLink never changes the key any more (canChange false whether parked or not, app.py lab_access_status)
+      assert (status, body["key"]["state"], body["canChange"]) == (200, state, False)
       assert file_id(params) == before and ssh_file(params) is None
     params.put_bool(SSH_PARAM, True, block=True)
     status, body, _ = await call(client, "GET")
@@ -527,7 +527,7 @@ def test_status_shows_the_vpn_view(tmp_path, monkeypatch):
     status, body, _ = await call(client, "GET")
     assert body["tailscale"] == {"state": "connected", "dnsName": f"{HOSTNAME}.tail1234.ts.net", "ipv4": "100.101.102.103"}
     status, body, _ = await call(client, "POST")
-    assert body["tailscale"]["state"] == "connected"
+    assert "tailscale" not in body and (status, body) == (403, REFUSED)
   run_wifi(tmp_path, monkeypatch, check, lab=lab, tailscale=service)
 
 
@@ -541,7 +541,7 @@ def test_install_outside_park_or_offroad_is_409(tmp_path, monkeypatch):
 
   async def check(client):
     status, body, _ = await call(client, "POST")
-    assert (status, body["error"]["code"]) == (409, "lab_access_offroad")
+    assert (status, body["error"]["code"]) == (403, "link_read_only")
     status, body, _ = await call(client, "GET")
     assert status == 200 and body["canChange"] is False
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
@@ -555,12 +555,14 @@ def test_wifi_without_the_owner_token_is_401(tmp_path, monkeypatch):
 
   async def check(client):
     for method in ("GET", "POST"):
+      # the install is refused before any credential is looked at (link_read_only runs first); the read asks for the owner
+      refused = (401, "authentication_required") if method == "GET" else (403, "link_read_only")
       status, body, headers = await call(client, method, headers={})
-      assert (status, body["error"]["code"], headers["WWW-Authenticate"]) == (401, "authentication_required", "Bearer")
+      assert (status, body["error"]["code"], headers.get("WWW-Authenticate")) == (*refused, "Bearer" if method == "GET" else None)
       status, body, _ = await call(client, method, headers={"Authorization": "Bearer " + "0" * 64})
-      assert (status, body["error"]["code"]) == (401, "authentication_required")
+      assert (status, body["error"]["code"]) == refused
       status, body, _ = await call(client, method, headers={"Authorization": "Basic " + TOKEN})
-      assert (status, body["error"]["code"]) == (401, "authentication_required")
+      assert (status, body["error"]["code"]) == refused
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before and ssh_file(params) is None
 
@@ -574,9 +576,9 @@ def test_provisioned_bearer_token_is_the_owner(tmp_path, monkeypatch):
     status, _, _ = await call(client, "GET", headers={})
     assert status == 401
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"]["added"] is True
+    assert status == 403 and body == REFUSED
   run_wifi(tmp_path, monkeypatch, check, lab=lab, access=(access, context))
-  assert raw(params) == KEY_LINE + b"\n"
+  assert raw(params) is None
 
 
 def test_plain_loopback_never_gets_through(tmp_path):
@@ -590,7 +592,8 @@ def test_plain_loopback_never_gets_through(tmp_path):
       for headers in ({}, OWNER):
         for method in ("GET", "POST"):
           status, body, _ = await call(client, method, headers=headers)
-          assert (status, body["error"]["code"]) == (401, "authentication_required"), (method, headers)
+          assert (status, body["error"]["code"]) == (
+            (401, "authentication_required") if method == "GET" else (403, "link_read_only")), (method, headers)
   asyncio.run(check())
   assert file_id(params) == before and ssh_file(params) is None
 
@@ -599,9 +602,9 @@ def test_a_gateway_without_lab_access_answers_503_to_the_owner_only(tmp_path, mo
   async def check(client):
     for method in ("GET", "POST"):
       status, body, _ = await call(client, method, headers={})
-      assert status == 401
+      assert status == (401 if method == "GET" else 403)
       status, body, _ = await call(client, method)
-      assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+      assert (status, body["error"]["code"]) == ((503, "lab_access_unavailable") if method == "GET" else (403, "link_read_only"))
   run_wifi(tmp_path, monkeypatch, check, lab=None)
 
 
@@ -634,7 +637,7 @@ def test_a_save_that_does_not_read_back_is_503_and_ssh_stays_off(tmp_path, monke
 
   async def check(client):
     status, body, _ = await call(client, "POST")
-    assert (status, body["error"]["code"]) == (503, "lab_access_unavailable")
+    assert (status, body["error"]["code"]) == (403, "link_read_only")
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(real) == before
   assert ssh_file(real) is None and real.get_bool(SSH_PARAM) is False, "no SSH after a failed key save"
@@ -652,13 +655,13 @@ def test_install_turns_ssh_on_only_when_off(tmp_path, monkeypatch):
     status, body, _ = await call(client, "GET")
     assert body["ssh"] == {"enabled": False, "user": "comma", "willEnable": True}
     status, body, _ = await call(client, "POST")
-    assert status == 200 and body["changed"] == {"added": False, "replaced": 0, "sshEnabled": True}
-    assert body["ssh"] == {"enabled": True, "user": "comma", "willEnable": False}
+    assert status == 403 and body == REFUSED
+    assert "ssh" not in body
     status, body, _ = await call(client, "POST")
-    assert body["changed"] == {"added": False, "replaced": 0, "sshEnabled": False}
+    assert (status, body) == (403, REFUSED)
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
   assert file_id(params) == before, "the key was already there: the keys file is not written"
-  assert params.get_bool(SSH_PARAM) is True
+  assert params.get_bool(SSH_PARAM) is False
 
 
 # --- file owner and mode ---------------------------------------------------------------------------------------------
@@ -671,11 +674,15 @@ def test_the_saved_file_has_no_group_or_other_write_and_keeps_its_owner(tmp_path
 
   async def check(client):
     status, _, _ = await call(client, "POST")
-    assert status == 200
+    assert status == 403
   run_wifi(tmp_path, monkeypatch, check, lab=lab)
-  info = os.stat(keys_path(params))
-  assert stat.S_IMODE(info.st_mode) == kept and not info.st_mode & 0o022
-  assert (info.st_uid, info.st_gid) == (os.geteuid(), os.getegid())
+  # nothing is saved: no file appears, and a file another tool left keeps its bytes, mode (not yet `kept`) and owner
+  if mode is None:
+    assert raw(params) is None
+  else:
+    info = os.stat(keys_path(params))
+    assert stat.S_IMODE(info.st_mode) == mode and raw(params) == GITHUB
+    assert (info.st_uid, info.st_gid) == (os.geteuid(), os.getegid())
 
 
 def test_running_as_root_gives_the_file_back_its_owner(tmp_path, monkeypatch):
@@ -753,7 +760,7 @@ def test_the_owner_over_the_vpn_and_never_loopback(tmp_path, monkeypatch):
         for headers in ({}, {"Authorization": "Bearer " + "d" * 64}):
           for method, path in (("GET", "/v1/lab-access"), ("POST", "/v1/lab-access/install")):
             async with client.request(method, vpn + path, ssl=client_ssl, headers=headers) as response:
-              assert response.status == 401
+              assert response.status == (401 if method == "GET" else 403)
         async with client.get(f"{vpn}/v1/lab-access", ssl=client_ssl, headers=OWNER | {"Origin": "https://x.example"}) as response:
           assert response.status == 403
         assert raw(params) == GITHUB
@@ -762,17 +769,17 @@ def test_the_owner_over_the_vpn_and_never_loopback(tmp_path, monkeypatch):
         for headers in ({}, OWNER):
           for method, path in (("GET", "/v1/lab-access"), ("POST", "/v1/lab-access/install")):
             async with client.request(method, f"http://127.0.0.1:{port}{path}", headers=headers) as response:
-              assert response.status == 401, "the plain loopback API never gets through"
+              assert response.status == (401 if method == "GET" else 403), "the plain loopback API never gets through"
         assert raw(params) == GITHUB
         async with client.post(f"{vpn}/v1/lab-access/install", ssl=client_ssl, headers=OWNER) as response:
-          assert response.status == 200 and (await response.json())["changed"]["added"] is True
+          assert response.status == 403 and (await response.json()) == REFUSED
     finally:
       task.cancel()
       with suppress(asyncio.CancelledError):
         await task
 
   asyncio.run(run())
-  assert raw(params) == GITHUB + b"\n" + KEY_LINE + b"\n"
+  assert raw(params) == GITHUB
 
 
 def test_only_the_owner_request_writes_the_key():
