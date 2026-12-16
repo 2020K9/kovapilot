@@ -16,6 +16,7 @@ import re
 
 from aiohttp import web
 
+from openpilot.kovapilot.gateway.auth_generation import GenerationChanged
 from openpilot.kovapilot.gateway.kovaweb.app import ACCESS_KEY, SESSIONS_KEY, answer, error, login, public, read_json
 from openpilot.kovapilot.gateway.owner_pairing import PairingBlocked, PairingBusy, PairingCodeInvalid, PairingExpired
 
@@ -62,6 +63,14 @@ def owner_part(pairing, state=None, registry=None):
     if set(body) - {"code", "mode"} or not isinstance(code, str) or CODE.fullmatch(code) is None or mode not in MODES:
       return error(400, "invalid_request", "expected a six digit code and mode add or recover")
     observe()
+    sessions = request.app[SESSIONS_KEY]
+    # KOVA kova_kovaweb_1216_fix3 [인증 고침 A6]: the generation this login is authorized in, read before the code is checked - a
+    # recovery from another page after this point makes the new session refused (410, a new code), never a session of the new
+    # generation (an unreadable generation: -1, never written)
+    try:
+      authorized = await asyncio.to_thread(sessions.generation.current)
+    except ValueError:
+      authorized = -1
     try:
       await asyncio.to_thread(pairing.verify, code)
     except PairingBlocked:
@@ -70,7 +79,6 @@ def owner_part(pairing, state=None, registry=None):
       return error(410, "owner_pairing_expired", "show a new code on the comma")
     except PairingCodeInvalid as exc:
       return error(403, "owner_pairing_code_invalid", "the code does not match", remainingAttempts=exc.remaining)
-    sessions = request.app[SESSIONS_KEY]
     label = (request.headers.get("User-Agent") or "")[:60]
     try:
       if mode == "recover":
@@ -79,15 +87,17 @@ def owner_part(pairing, state=None, registry=None):
         # fails. Only then the registries are emptied and the new session made. The first write failing changes nothing (503);
         # anything failing after it leaves the old ones dead and only this login answers 503 (a new code does it again).
         # KOVA: 세대 먼저 → 지우기 → 새 세션, 어디서 실패해도 옛 것은 이미 무효.
-        await asyncio.to_thread(sessions.generation.bump)
+        authorized = await asyncio.to_thread(sessions.generation.bump)
         # KOVA fix2 [인증 고침 A1]: the KovaLink read tokens go with the owners (a code made before is refused by its generation)
         readers = getattr(request.app[ACCESS_KEY], "readers", None)
         for registered in (registry, readers):
           if registered is not None:
             await asyncio.to_thread(registered.clear)
-        secret = await asyncio.to_thread(sessions.create, label, replace_all=True)
+        secret = await asyncio.to_thread(sessions.create, label, replace_all=True, expected_generation=authorized)
       else:
-        secret = await asyncio.to_thread(sessions.create, label)
+        secret = await asyncio.to_thread(sessions.create, label, expected_generation=authorized)
+    except GenerationChanged:
+      return error(410, "owner_pairing_expired", "a recovery came in between: show a new code on the comma")
     except (OSError, ValueError):
       return error(503, "owner_pairing_unavailable", "the comma could not save the registration")
     return login(answer({"loggedIn": True, "mode": mode}), secret)

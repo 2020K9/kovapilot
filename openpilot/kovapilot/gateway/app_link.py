@@ -27,6 +27,7 @@ import threading
 import time
 from collections.abc import Callable
 
+from openpilot.kovapilot.gateway.auth_generation import GenerationChanged
 from openpilot.kovapilot.gateway.owner_pairing import CODE_SECONDS, MAX_ATTEMPTS, MIN_START_INTERVAL
 
 
@@ -120,7 +121,12 @@ class AppLink:
         raise AppLinkCodeInvalid(remaining)
       self.code = None
       token = self.new_token()
-      self.access.add_reader(token, label)
+      # KOVA kova_kovaweb_1216_fix3 [인증 고침 A6] (비서실장님 12/16 21:00 재현): the code's generation goes to the record and is
+      # compared and written under its folder lock - a recovery between the check above and the write refuses it (no token)
+      try:
+        self.access.add_reader(token, label, expected_generation=self.generation)
+      except GenerationChanged:
+        raise AppLinkExpired from None
       return token
 
   def connected(self) -> int:

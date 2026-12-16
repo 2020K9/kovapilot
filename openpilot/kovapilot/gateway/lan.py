@@ -104,10 +104,12 @@ class LanAccess:
     """An owner token or a read token of this generation."""
     return self.is_owner(headers) or self.is_reader(headers)
 
-  def add_reader(self, token: str, label: str = "") -> None:
+  def add_reader(self, token: str, label: str = "", expected_generation: int | None = None) -> None:
+    """KOVA kova_kovaweb_1216_fix3 [인증 고침 A6]: expected_generation - the app code's generation, compared and written in the
+    registry's folder lock (GenerationChanged: a recovery came in between, nothing written)."""
     if self.readers is None or TOKEN_PATTERN.fullmatch(token) is None:
       raise ValueError("a read token needs automatic Wi-Fi access and a 64 hex token")
-    self.readers.register(hashlib.sha256(token.encode("ascii")).digest(), label=label)
+    self.readers.register(hashlib.sha256(token.encode("ascii")).digest(), label=label, expected_generation=expected_generation)
 
   def accepts_peer(self, local: str, remote: str) -> bool:
     if self.address is None or local != str(self.address.ip):

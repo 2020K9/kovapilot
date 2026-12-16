@@ -23,7 +23,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
+from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration, written_generation
 
 SESSIONS_FILE = "kovaweb_sessions.json"
 COOKIE = "kovaweb"
@@ -115,9 +115,12 @@ class WebSessions:
   def _live(self, sessions: dict[str, dict], now: int) -> dict[str, dict]:
     return {k: v for k, v in sessions.items() if v["expires"] > now}
 
-  def create(self, label: str = "", *, replace_all: bool = False) -> str:
+  def create(self, label: str = "", *, replace_all: bool = False, expected_generation: int | None = None) -> str:
     """A new session; replace_all (recovery): every other session goes in the same write. It is made in the current generation
-    (unreadable: GenerationUnreadable, a ValueError - no session); sessions of other generations are dropped from the record."""
+    (unreadable: GenerationUnreadable, a ValueError - no session); sessions of other generations are dropped from the record.
+    KOVA kova_kovaweb_1216_fix3 [인증 고침 A6]: expected_generation - the generation the login was authorized in (the screen code
+    checked in it, or the recovery's own new one): compared and written under the record's folder lock, GenerationChanged when
+    a recovery came in between (no session)."""
     secret = self.new_secret()
     if not SECRET.fullmatch(secret):
       raise ValueError("session secret must be 64 hex")
@@ -125,7 +128,7 @@ class WebSessions:
     label = "".join(ch for ch in label if ch.isprintable())[:60]
 
     def add(sessions):
-      generation = self.generation.current()
+      generation = written_generation(self.generation, expected_generation)
       live = {} if replace_all else {k: v for k, v in self._live(sessions, now).items() if v.get("generation", 0) == generation}
       while len(live) >= MAX_SESSIONS:
         live.pop(min(live, key=lambda k: live[k]["created"]))

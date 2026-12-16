@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from openpilot.kovapilot.gateway import DEVICE_PACKAGES
-from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
+from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration, written_generation
 
 OWNER_FILE = "owner.sha256"  # Keep the legacy path, including for an offline identity reset.
 # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: KovaLink read-only tokens (kovaweb '앱 연결') in the same form, next to the owners
@@ -79,9 +79,12 @@ class OwnerRegistry:
     finally:
       os.close(directory)
 
-  def register(self, digest, replace=False, previous=None, label=""):
+  def register(self, digest, replace=False, previous=None, label="", expected_generation=None):
+    """KOVA kova_kovaweb_1216_fix3 [인증 고침 A6]: expected_generation - the generation the credential was authorized in (an app
+    code's): compared and written under this folder's lock (bump() takes the same), GenerationChanged when a recovery came in
+    between - nothing written. None: the current generation (as before)."""
     def add(owners):
-      generation = self.generation.current()  # KOVA fix2 A3: made in this generation (unreadable: nothing is written)
+      generation = written_generation(self.generation, expected_generation)  # KOVA fix2 A3 · fix3 A6 (unreadable: nothing written)
       if any(e["digest"] == digest.hex() for e in owners.values()):
         raise ValueError("duplicate owner")
       if previous is not None:

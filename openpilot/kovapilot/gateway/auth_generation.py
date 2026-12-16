@@ -30,6 +30,24 @@ class GenerationUnreadable(ValueError):
   """The generation file is there but cannot be trusted: nothing is authorized."""
 
 
+class GenerationChanged(ValueError):
+  """KOVA kova_kovaweb_1216_fix3 [인증 고침 A6] (비서실장님 12/16 21:00 재현 — 앱 코드 확인과 등록 사이에 복구가 끼면 복구 전 코드로 만든 읽기
+  토큰이 새 세대로 저장돼 복구 뒤에도 통함): a credential authorized in one generation reaches its record after the generation moved on (a
+  recovery came in between) - nothing is written. The record compares and writes under its folder lock, the lock bump() takes,
+  so either the entry is written first (and the bump ends it) or the bump is first (and the entry is refused).
+  KOVA: 인가한 세대와 쓸 때 세대가 다르면 쓰지 않음(등록부 폴더 자물쇠 안에서 비교+기록)."""
+
+
+def written_generation(generation: AuthGeneration, expected: int | None) -> int:
+  """KOVA kova_kovaweb_1216_fix3 [인증 고침 A6]: the generation a record entry is written with - expected (the generation the
+  credential was authorized in) when it is still the current one, else GenerationChanged; None: the current one (as before).
+  The caller holds the folder lock of its record (the one bump() takes)."""
+  current = generation.current()
+  if expected is not None and current != expected:
+    raise GenerationChanged(f"authorized in generation {expected}, now {current}")
+  return current
+
+
 class AuthGeneration:
   """path None: kept in memory only (a gateway without an identity folder)."""
 
