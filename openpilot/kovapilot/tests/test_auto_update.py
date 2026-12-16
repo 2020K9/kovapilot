@@ -166,21 +166,24 @@ def test_gateway_reads_and_saves_the_switch(r):
       document = await (await client.get("/v1/kova-params")).json()
       assert "software" in {group["id"] for group in document["groups"]}
       item = next(s for s in document["settings"] if s["key"] == KEY)
-      assert item["value"] == 1 and item["access"] == "readWrite"
+      # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link shows the switch (readOnly) and every
+      # link save is refused (0c2388259 [전달 ②]) - DisableUpdates is never written and the update downloaded stays; kovaweb
+      # saves it (test_kovaweb_settings_1216::test_auto_update_saves_now_and_moves_the_revision). KOVA: 링크 저장 거절·기기 그대로.
+      assert item["value"] == 1 and item["access"] == "readOnly"
       response = await client.post("/v1/kova-params/update", json={"key": KEY, "value": 0, "expectedRevision": 0})
-      assert response.status == 200
-      item = next(s for s in (await response.json())["settings"] if s["key"] == KEY)
-      assert item["value"] == 0 and params.data["DisableUpdates"] is True and not r.consistent.exists()
+      assert response.status == 403
+      item = next(s for s in (await (await client.get("/v1/kova-params")).json())["settings"] if s["key"] == KEY)
+      assert item["value"] == 1 and "DisableUpdates" not in params.data and r.consistent.exists()
       response = await client.post("/v1/kova-params/update",
                                    json={"key": KEY, "value": 1, "expectedValue": 1, "expectedRevision": 0})
-      assert response.status == 409 and params.data["DisableUpdates"] is True
+      assert response.status == 403 and "DisableUpdates" not in params.data
       response = await client.post("/v1/kova-params/update",
                                    json={"key": KEY, "value": 1, "expectedValue": 0, "expectedRevision": 0})
-      assert response.status == 200 and params.data["DisableUpdates"] is False
+      assert response.status == 403 and "DisableUpdates" not in params.data
       response = await client.post("/v1/kova-params/update", json={"key": KEY, "value": 2, "expectedRevision": 0})
-      assert response.status == 400
+      assert response.status == 403
       response = await client.post("/v1/kova-params/update", json={"key": KEY, "value": 0, "expectedRevision": 7})
-      assert response.status == 409 and params.data["DisableUpdates"] is False
+      assert response.status == 403 and "DisableUpdates" not in params.data
 
   asyncio.run(check())
 

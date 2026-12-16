@@ -155,27 +155,33 @@ def test_read_reports_device_offroad_state():
 
 def test_onroad_allows_immediate_but_rejects_offroad_setting():
   async def test_case(client, state):
+    # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): every link save is refused before the
+    # setting is looked at (0c2388259 [전달 ②]); kovaweb saves while driving now or reserved for after a reboot
+    # (test_kovaweb_settings_1216). KOVA: 링크 저장 403 link_read_only · 값·revision 그대로.
     response = await client.post("/v1/kova-params/update", json={"key": "steering.always_on", "value": True, "expectedRevision": 0})
     assert response.status == 403
-    assert (await response.json())["error"]["code"] == "update_forbidden"
+    assert (await response.json())["error"]["code"] == "link_read_only"
 
     response = await client.post("/v1/kova-params/update", json={"key": "e2e.level", "value": 4, "expectedRevision": 0})
     body = await response.json()
-    assert response.status == 200
-    assert body["revision"] == 1
-    assert body["device"] == {"offroad": False, "parked": False}
-    assert _setting(body, "e2e.level")["value"] == 4
+    assert response.status == 403
+    assert body["error"]["code"] == "link_read_only"
+    body = await (await client.get("/v1/kova-params")).json()
+    assert body["revision"] == 0 and body["device"] == {"offroad": False, "parked": False}
+    level = _setting(body, "e2e.level")
+    assert level["value"] == level["defaultValue"] != 4
 
   asyncio.run(_with_client(test_case, offroad=False))
 
 
 def test_range_unknown_key_and_read_only_errors_over_http():
   async def test_case(client, state):
+    # KOVA kova_kovaweb_1216_move: refused before the value, the key or its access is looked at (kovaweb checks them)
     cases = [
-      ({"key": "e2e.level", "value": 99, "expectedRevision": 0}, 400, "invalid_value"),
-      ({"key": "e2e.gain", "value": "fast", "expectedRevision": 0}, 400, "invalid_value"),
-      ({"key": "e2e.missing", "value": 1, "expectedRevision": 0}, 400, "invalid_value"),
-      ({"key": "e2e.build_label", "value": "x", "expectedRevision": 0}, 403, "update_forbidden"),
+      ({"key": "e2e.level", "value": 99, "expectedRevision": 0}, 403, "link_read_only"),
+      ({"key": "e2e.gain", "value": "fast", "expectedRevision": 0}, 403, "link_read_only"),
+      ({"key": "e2e.missing", "value": 1, "expectedRevision": 0}, 403, "link_read_only"),
+      ({"key": "e2e.build_label", "value": "x", "expectedRevision": 0}, 403, "link_read_only"),
     ]
     for payload, status, code in cases:
       response = await client.post("/v1/kova-params/update", json=payload)

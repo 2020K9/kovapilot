@@ -210,10 +210,15 @@ def test_a_setting_change_takes_this_starts_car_params(parses):
     document = await (await client.get("/v1/kova-params")).json()
     response = await client.post("/v1/kova-params/update", json={"key": "cruise.curve_slowdown", "value": 1,
                                                                   "expectedRevision": document["revision"]})
-    return reads, response.status
+    # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link save is refused before it reads
+    # anything (0c2388259 [전달 ②]); the setting stays off at the same revision. KOVA: 링크 저장 거절·값 그대로.
+    after = await (await client.get("/v1/kova-params")).json()
+    value = next(s for s in after["settings"] if s["key"] == "cruise.curve_slowdown")["value"]
+    return reads, response.status, (value, after["revision"] == document["revision"])
 
-  reads, status = _run(gateway_app(vehicle, state), steps)
-  assert status == 200 and reads == 1 and vehicle.reads == 1 and parses.count == 1
+  reads, status, saved = _run(gateway_app(vehicle, state), steps)
+  assert status == 403 and reads == 1 and vehicle.reads == 1 and parses.count == 1
+  assert saved == (0, True)
 
 
 def test_direct_callers_read_the_car_params_once_and_parse_once(parses):

@@ -571,20 +571,23 @@ async def gateway_nav_turn_flow():
     turn = (await get())[NAV_TURN_SLOWDOWN_KEY]
     assert (turn["applyStatus"], turn["applyState"]) == ("available", "awaitingStart")
     response = await client.post(UPDATE_PATH, json={"key": NAV_TURN_SLOWDOWN_KEY, "value": 1, "expectedRevision": 0})
-    assert response.status == 200
+    # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link save is refused (0c2388259 [전달 ②]);
+    # the switch stays off and the planner report is compared with that. KOVA: 링크 저장 403 · 꺼짐 그대로.
+    assert response.status == 403
     applied["turn"] = 0
     turn = (await get())[NAV_TURN_SLOWDOWN_KEY]
-    # kova_settingsapply_1203 B (janpoo 12/03 21:50): applies while driving, applying until plannerd took it
-    assert (turn["value"], turn["appliedValue"], turn["applyState"]) == (1, 0, "applying")
+    # nothing saved: the saved 0 is what plannerd applies (0)
+    assert (turn["value"], turn["appliedValue"], turn["applyState"]) == (0, 0, "applied")
     applied["turn"] = 1
-    assert (await get())[NAV_TURN_SLOWDOWN_KEY]["applyState"] == "applied"
+    # the saved 0 differs from what plannerd reports (1)
+    assert (await get())[NAV_TURN_SLOWDOWN_KEY]["applyState"] == "applying"
     assert (await get())[CURVE_SLOWDOWN_KEY]["applyState"] == "applied"  # the curve keeps its own provider
     conditions["openpilotLongitudinalApplied"] = "unsupported"
     turn = (await get())[NAV_TURN_SLOWDOWN_KEY]
     assert (turn["applyStatus"], turn["access"]) == ("unsupported", "readOnly")
     response = await client.post(UPDATE_PATH, json={"key": NAV_TURN_SLOWDOWN_KEY, "value": 0, "expectedRevision": 1})
     assert response.status == 403
-    assert store.values()[NAV_TURN_SLOWDOWN_KEY] == 1
+    assert store.values()[NAV_TURN_SLOWDOWN_KEY] == 0
   finally:
     await client.close()
 
