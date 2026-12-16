@@ -19,8 +19,9 @@ MODELS_KEY = web.AppKey("models", ModelService)
 
 
 def _authorized(request: web.Request) -> bool:
-  from openpilot.kovapilot.gateway.app import _git_authorized
-  return _git_authorized(request)
+  # KOVA kova_kovaweb_1216 [전달 ②]: KovaLink reads only; the model choice is made on kovaweb (its writes are refused by
+  # app.link_read_only before they get here). KOVA: 링크는 읽기만.
+  return False
 
 
 def _service(request: web.Request) -> ModelService | None:

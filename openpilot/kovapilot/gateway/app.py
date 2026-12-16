@@ -41,6 +41,25 @@ from openpilot.kovapilot.gateway.tailscale import TAILSCALE_KEY
 
 API_SCHEMA_VERSION = 1
 MAX_REQUEST_BYTES = 64 * 1024
+# KOVA kova_kovaweb_1216 [전달 ②] (janpoo 12/16 09:01 '링크의 설정은 앱자체의 로드뷰나 기타 설정만 담당하고, 읽기용 데이터만 전달받으며'):
+# every route of this API is a read or a write in one table. A write is refused for every client - KovaLink of any version, over
+# Wi-Fi, the VPN or loopback, with or without the owner token: device changes moved to kovaweb (gateway/kovaweb/). Reads stay
+# as they were; the camera offer (POST /v1/stream) is a read negotiation that changes nothing on the device. GET /v1/git/branches
+# is a write: it fetches origin into the running checkout. An unknown method or route that is not GET is refused too.
+# KOVA: 링크 API 쓰기 전부 거절(앱 판·토큰·Wi-Fi/VPN/루프백 상관없음), 읽기는 그대로.
+LINK_READS = frozenset({
+  ("GET", "/v1/health"), ("GET", "/v1/kova-params"), ("GET", "/v1/vehicle-info"), ("GET", "/v1/telemetry"),
+  ("POST", "/v1/stream"), ("GET", "/v1/git/status"), ("GET", "/v1/git/log"), ("GET", "/v1/lab-access"), ("GET", "/v1/vpn"),
+  ("GET", "/v1/models"), ("GET", "/v1/models/jobs/{job_id}"),
+})
+LINK_WRITES = frozenset({
+  ("POST", "/v1/kova-params/update"), ("GET", "/v1/git/branches"), ("POST", "/v1/git/plan"), ("POST", "/v1/git/switch"),
+  ("POST", "/v1/git/reset"), ("POST", "/v1/git/apply"), ("POST", "/v1/device/restart"), ("POST", "/v1/owner/pair"),
+  ("POST", "/v1/owner/confirm"), ("POST", "/v1/lab-access/install"), ("POST", "/v1/lab-access/keys"),
+  ("POST", "/v1/lab-access/keys/remove"), ("POST", "/v1/vpn/connect"), ("POST", "/v1/vpn/stop"), ("POST", "/v1/vpn/disconnect"),
+  ("POST", "/v1/models/request"), ("POST", "/v1/models/cancel"), ("POST", "/v1/models/retry"), ("POST", "/v1/models/unschedule"),
+})
+LINK_READ_ONLY_MESSAGE = "KovaLink reads only; change the device on kovaweb, the comma settings web page"
 LOCAL_NETWORK_WRITE_RISKS = APP_WRITE_RISKS  # one definition (kova_params.py), the settings import takes the same
 KOVA_PARAMS_STORE_KEY = web.AppKey("kova_params_store", KovaParamsStore)
 OFFROAD_PROVIDER_KEY = web.AppKey("offroad_provider", Callable[[], bool])
@@ -187,14 +206,17 @@ def _with_device_state(request: web.Request, document: dict[str, Any], device_st
   auto_update = request.app.get(AUTO_UPDATE_KEY)
   if auto_update is not None:
     # Automatic updates (stock DisableUpdates, janpoo6427 2026-12-01): changed
-    # by the same clients as a branch or commit.
-    document["settings"].append(auto_update.setting(_git_authorized(request)))
+    # by the same clients as a branch or commit. KOVA kova_kovaweb_1216: on kovaweb.
+    document["settings"].append(auto_update.setting(False))
   evaluate_dependencies(document["settings"], conditions)
   # kova_settingsfix_1204: shown, hidden with a guide, or not supported on this car - judged here, KovaLink only draws it
   # (new fields only: every field above stays as it was for KovaLink 1.0.37)
   add_judgement(document["settings"], conditions, document.get("conditions"))
   # one row a setting for KovaLink's '작동 중 · 꺼짐 · 대기 · 미지원' from what is above (runtime_states.py, nothing read for it)
   add_runtime_states(document["settings"])
+  # KOVA kova_kovaweb_1216 [전달 ②]: KovaLink reads only - every setting is read-only here (an older app draws no editor)
+  for setting in document["settings"]:
+    setting["access"] = "readOnly"
   return document
 
 
@@ -209,9 +231,9 @@ async def health(request: web.Request) -> web.Response:
   }
   if request.secure:
     access = request.app[LAN_ACCESS_KEY]
-    pairing = request.app.get(OWNER_PAIRING_KEY)
     body.update(owner=_is_owner(request), ownerRegistered=access.owner_secret is not None,
-                ownerPairing=not tailnet and pairing is not None and pairing.available)
+                # KOVA kova_kovaweb_1216: owner registration moved to kovaweb - KovaLink is never offered a code here
+                ownerPairing=False)
     if body["ownerPairing"] and PAIR_STATE_KEY in request.app:
       body["ownerPairingAllowed"] = request.app[PAIR_STATE_KEY]()
   return web.json_response(body, headers={"Cache-Control": "no-store"})
@@ -308,6 +330,19 @@ async def update_kova_params(request: web.Request) -> web.Response:
 def _tailnet_listener(request, local) -> bool:
   port = request.app.get(TAILNET_KEY)
   return port is not None and bool(local) and local[0] == "127.0.0.1" and local[1] == port
+
+
+@web.middleware
+async def link_read_only(request, handler):
+  """KOVA kova_kovaweb_1216 [전달 ②]: LINK_WRITES (and any unknown change) are refused before anything else runs."""
+  method = "GET" if request.method == "HEAD" else request.method
+  key = (method, request.path)
+  if key not in LINK_READS and key not in LINK_WRITES:
+    resource = request.match_info.route.resource
+    key = (method, resource.canonical if resource is not None else request.path)
+  if key in LINK_WRITES or (key not in LINK_READS and method != "GET"):
+    return _error(403, "link_read_only", LINK_READ_ONLY_MESSAGE)
+  return await handler(request)
 
 
 @web.middleware
@@ -529,7 +564,8 @@ async def git_api(request):
       # commit of another branch in one change (janpoo6427 2026-11-30).
       callback, args = repo.log, (limit, cursor, request.query.get("branch"))
     elif action == "status":
-      callback, args = repo.status, (_git_authorized(request),)
+      # KOVA kova_kovaweb_1216: KovaLink is never authorized for a change (mutationEnabled false, mutationBlock authorization)
+      callback, args = repo.status, (False,)
     elif action == "branches":
       callback, args = repo.branches, ()
     else:
@@ -545,8 +581,8 @@ async def git_api(request):
     async with lock:
       result = await asyncio.to_thread(callback, *args)
     if action == "status":
-      restart = request.app.get(RESTART_KEY)
-      result = {**result, "restartEnabled": restart is not None and restart.enabled(_git_authorized(request))}
+      # KOVA kova_kovaweb_1216: restart moved to kovaweb
+      result = {**result, "restartEnabled": False}
     return web.json_response({"branches": result} if action == "branches" else result)
   except (ValueError, TypeError):
     return _error(400, "invalid_git_request", "invalid Git parameters or target")
@@ -617,7 +653,8 @@ async def lab_access_status(request):
     body = await lab.status(request.app.get(TAILSCALE_KEY))
   except LabAccessUnavailable as exc:
     return _error(503, "lab_access_unavailable", str(exc))
-  return web.json_response(body, headers={"Cache-Control": "no-store"})
+  # KOVA kova_kovaweb_1216: the key is added on kovaweb
+  return web.json_response({**body, "canChange": False}, headers={"Cache-Control": "no-store"})
 
 
 async def lab_access_install(request):
@@ -644,7 +681,7 @@ def create_app(store: KovaParamsStore, offroad_provider: OffroadProvider, *, par
                car_params: Callable[[], bytes | None] | None = None,
                session_car_params: apply_states.SessionCarParams | None = None,
                lab_access: LabAccess | None = None) -> web.Application:
-  app = web.Application(client_max_size=MAX_REQUEST_BYTES, middlewares=[local_client])
+  app = web.Application(client_max_size=MAX_REQUEST_BYTES, middlewares=[link_read_only, local_client])
   app[KOVA_PARAMS_STORE_KEY] = store
   app[OFFROAD_PROVIDER_KEY] = offroad_provider
   if parked_provider is not None:
