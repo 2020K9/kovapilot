@@ -9,6 +9,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.kovapilot.config.kova_params import KOVA_PARAMS_KEY, KovaParamsStore
 from openpilot.kovapilot.gateway import apply_states
@@ -232,13 +233,13 @@ def _blinker_world(session_flag: bool, mode=MODE_LANE):
 
 
 def test_no_turn_signal_request_without_the_session_flag():
-  for flag, expected in ((True, log.KovaTurnSignal.left), (False, log.KovaTurnSignal.none)):
+  for flag, expected in ((True, custom.KovaTurnSignal.left), (False, custom.KovaTurnSignal.none)):
     nb, sm = _blinker_world(flag)
     assert nb.update(sm, 1_100_000_000, log.LaneChangeState.off, log.LaneChangeDirection.none) == expected
     # the lane change turn signal (2) too
     nb, sm = _blinker_world(flag)
     sm["kovaNavigation"].current.valid = False
     lane = nb.update(sm, 1_100_000_000, log.LaneChangeState.laneChangeStarting, log.LaneChangeDirection.right)
-    assert lane == (log.KovaTurnSignal.right if flag else log.KovaTurnSignal.none)
+    assert lane == (custom.KovaTurnSignal.right if flag else custom.KovaTurnSignal.none)
   assert not nav_blinker_session_output(SimpleNamespace(brand="hyundai", kovaFlags=kova_spas(True), safetyConfigs=[]))
   assert apply_states.SESSION_KEYS

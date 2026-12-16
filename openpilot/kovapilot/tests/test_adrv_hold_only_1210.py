@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from opendbc.car.hyundai.values import HyundaiFlags, HyundaiKovaFlags
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config import setting_conditions as sc
 from openpilot.kovapilot.config.kova_params import RETIRED_KEYS, KovaParamsStore, load_bundled_catalog
@@ -26,7 +26,7 @@ from openpilot.kovapilot.tests.test_settings_structure import FakeParams
 from openpilot.kovapilot.vehicle.auto_blinker import (ADRV_HOLD_FLAG, FLAG, adrv_blinker_hold_supported, apply_adrv_blinker_hold,
                                                       apply_auto_blinker, read_adrv_blinker_hold)
 
-TS = log.KovaTurnSignal
+TS = custom.KovaTurnSignal
 CATALOG = load_bundled_catalog()
 RETIRED = "steering.driver_blinker_adrv_hold"
 HOLD_KEY, TAP_KEY = "steering.lane_change_one_touch_hold", "steering.lane_change_one_touch_tap_off"

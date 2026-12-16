@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 from opendbc.car.structs import car
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 import openpilot.cereal.messaging as messaging
-from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, REMEASURE_MPS, camera_cruise_speed
 from openpilot.kovapilot.longitudinal import limit_display as ld
@@ -233,9 +233,9 @@ def test_app_speed_from_v2_and_udp_7706_recorded_only():
 
 
 def test_app_speed_keeps_the_logged_bytes_and_nothing_else_reads_it():
-  fields = {f.name: f for f in log.KovaNavigation.schema.node.struct.fields}
+  fields = {f.name: f for f in custom.KovaNavigation.schema.node.struct.fields}
   assert fields["appSpeedKph"].ordinal.explicit == 24 and fields["appSpeedKph"].slot.offset == 9
-  assert log.KovaNavigation.schema.node.struct.dataWordCount == 5  # the free half word: no message grows
+  assert custom.KovaNavigation.schema.node.struct.dataWordCount == 5  # the free half word: no message grows
   state = {"source": "kovaNaviLegacy", "lastReceivedMonoTime": SEC}
   assert logged(state) == logged(state | {"appSpeedKph": -1.0})
   users = sorted(str(path.relative_to(OPENPILOT)) for path in OPENPILOT.rglob("*.py")

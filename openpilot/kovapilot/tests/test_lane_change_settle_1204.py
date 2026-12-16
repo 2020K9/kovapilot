@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.lateral import auto_lane_change as alc_mod
@@ -436,7 +437,7 @@ def test_lane_centering_waits_while_settling():
   # lane_centering reads AutoLaneChange.settling like returning, and holds LANE_CHANGE_HOLD_S after it (then ramps in)
   w = World()
   m = w.model()
-  model = SimpleNamespace(meta=SimpleNamespace(desireState=[0.0] * 8, kovaTurnSignal=log.KovaTurnSignal.none),
+  model = SimpleNamespace(meta=SimpleNamespace(desireState=[0.0] * 8, kovaTurnSignal=custom.KovaTurnSignal.none),
                           laneLines=m.laneLines, laneLineProbs=[0.9] * 4, position=m.position, action=m.action)
   sm = {"carControl": SimpleNamespace(latActive=True)}
   lcn = LaneCentering(setting=1)

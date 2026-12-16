@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.lateral.auto_lane_change import (MODE_AUTO, TAP_BLOCK_LAMPS_OFF_S, TAP_BLOCK_MAX_S, AutoLaneChange)
@@ -37,7 +38,7 @@ from openpilot.kovapilot.tests.test_one_touch_hold_1206 import REAR_WAIT_M, SMOO
 from openpilot.kovapilot.tests.test_rear_cell_lane_change import cell, cells
 from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 
-LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, log.KovaTurnSignal
+LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, custom.KovaTurnSignal
 DM = log.DriverMonitoringState
 SEC = 1_000_000_000
 

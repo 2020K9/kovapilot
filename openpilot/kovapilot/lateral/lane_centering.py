@@ -66,6 +66,7 @@ import math
 
 import numpy as np
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.common.realtime import DT_CTRL, DT_MDL
 
 LANE_CENTERING_KEY = "steering.lane_centering"
@@ -154,7 +155,7 @@ LOW_SAVE_S = 60.  # saved every minute (and when steering ends), like the sr lea
 
 
 class State:
-  """modelV2.meta.kovaLaneCentering (log.KovaLaneCentering)."""
+  """modelV2.meta.kovaLaneCentering (custom.KovaLaneCentering)."""
   off = 0      # setting off
   idle = 1     # nothing added: a condition is not met
   active = 2   # the correction acts (also while ramping in)
@@ -901,7 +902,7 @@ class LaneCentering:
       auto_lane_change=getattr(alc, "active_dir", log.LaneChangeDirection.none) != log.LaneChangeDirection.none,
       # kova_lcsettle_1204: the new-lane settle after a crossing steers the car like a return; it waits the same way
       returning=bool(getattr(alc, "returning", False) or getattr(alc, "settling", False)),
-      nav_turn_signal=meta.kovaTurnSignal != log.KovaTurnSignal.none,
+      nav_turn_signal=meta.kovaTurnSignal != custom.KovaTurnSignal.none,
       desire=float(sum(desire_state[1:5])) if len(desire_state) >= 5 else 0.,
       model_curvature=float(model.action.desiredCurvature),
       lane_x=_arr(lines[1].x), left_y=_arr(lines[1].y), right_y=_arr(lines[2].y),

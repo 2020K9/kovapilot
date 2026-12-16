@@ -8,7 +8,7 @@ check compares (_kova_angle_command). Same code and order as when it was inside 
 KOVA: controlsd 우리 몸통(믹스인) — 순정 controlsd.py 는 가져오기 + 부르는 줄만.
 """
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom
 from openpilot.common.realtime import DT_CTRL
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.bridges.always_lateral_runtime import steering_requested
@@ -68,9 +68,9 @@ class ControlsAddon:
       # KOVA kova_adrvhold2_1209 (janpoo 12/09 23:24 ㉠A·㉡A·㉢A): leftHold / rightHold light that side too and mark it the
       # driver's (kovaTurnSignalHold: the car holds it by ADRV_0x1ea). KOVA kova_adrvhold2_1209: 유지 값도 그 쪽·운전자 것 표시.
       kova_turn_signal = model_v2.meta.kovaTurnSignal
-      CC.kovaLeftTurnSignal = kova_turn_signal in (log.KovaTurnSignal.left, log.KovaTurnSignal.leftHold)
-      CC.kovaRightTurnSignal = kova_turn_signal in (log.KovaTurnSignal.right, log.KovaTurnSignal.rightHold)
-      CC.kovaTurnSignalHold = kova_turn_signal in (log.KovaTurnSignal.leftHold, log.KovaTurnSignal.rightHold)
+      CC.kovaLeftTurnSignal = kova_turn_signal in (custom.KovaTurnSignal.left, custom.KovaTurnSignal.leftHold)
+      CC.kovaRightTurnSignal = kova_turn_signal in (custom.KovaTurnSignal.right, custom.KovaTurnSignal.rightHold)
+      CC.kovaTurnSignalHold = kova_turn_signal in (custom.KovaTurnSignal.leftHold, custom.KovaTurnSignal.rightHold)
       # KOVA kova_teslasoftovimpl_1211 4차 (janpoo 12/11 20:09:26 'A'): the hold after a lane change the driver ended during the
       # Tesla steering pause (modelV2.meta.kovaSteerHold), with comma steering only; the Tesla car controller keeps its pause,
       # every other car ignores it

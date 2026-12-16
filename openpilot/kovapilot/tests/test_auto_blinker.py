@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config.kova_params import KovaParamsStore
@@ -22,7 +23,7 @@ from openpilot.kovapilot.tests.kova_flags_compat_1210 import kova_spas
 
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
-TS = log.KovaTurnSignal
+TS = custom.KovaTurnSignal
 SEC = 1_000_000_000
 FRAME_NS = int(DT_MDL * SEC)
 

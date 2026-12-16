@@ -25,8 +25,8 @@ KOVA: janpoo 12/13 11:13:19 정할 것 1 A(kova_sectionavgimpl_1213) — 구간 
 import hashlib
 import json
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 import openpilot.cereal.messaging as messaging
-from openpilot.cereal import log
 from openpilot.kovapilot.gateway.navigation_status import navigation_fields
 from openpilot.kovapilot.navigation.kova_navi_udp import advertisement
 from openpilot.kovapilot.navigation.kova_navi_v2 import build_manifest, protocol_error
@@ -84,7 +84,7 @@ def guided_state():
 
 
 def test_source_numbers_stay_1_and_2():
-  assert dict(log.KovaNavigation.Source.schema.enumerants) == {"none": 0, "kovaNaviV2": 1, "kovaNaviLegacy": 2, "kovaNmirror": 3}
+  assert dict(custom.KovaNavigation.Source.schema.enumerants) == {"none": 0, "kovaNaviV2": 1, "kovaNaviLegacy": 2, "kovaNmirror": 3}
 
 
 def test_tmap_app_bytes_unchanged():

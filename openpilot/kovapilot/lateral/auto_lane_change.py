@@ -303,7 +303,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config.personality_weights import LANE_CHANGE_START_DELAY_S, personality_value
@@ -315,7 +315,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_START_TIM
 LANE_CHANGE_MODE_KEY = "steering.lane_change_mode"
 MODE_OFF, MODE_NUDGE, MODE_AUTO = 0, 1, 2
 MODE_DEFAULT = MODE_NUDGE  # the catalog default, also when the store cannot be read
-AutoState = log.KovaAutoLaneChange
+AutoState = custom.KovaAutoLaneChange
 LaneChangeDirection = log.LaneChangeDirection
 LaneChangeState = log.LaneChangeState
 DmDisableReason = log.DriverMonitoringState.DisableReason

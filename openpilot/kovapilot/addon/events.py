@@ -8,7 +8,7 @@ KOVA: 우리 알림 표 — 순정 events.py 는 가져오기 한 줄 + EVENTS.u
 """
 import re
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 
 
 def _events():
@@ -21,14 +21,14 @@ def auto_lane_change_alert(CP, CS, sm, metric: bool, soft_disable_time: int, per
   Alert, AlertStatus, AlertSize, Priority, VisualAlert, AudibleAlert = (E.Alert, E.AlertStatus, E.AlertSize, E.Priority, E.VisualAlert,
                                                                         E.AudibleAlert)
   meta = sm['modelV2'].meta
-  if meta.kovaAutoLaneChange == log.KovaAutoLaneChange.returning:
+  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.returning:
     return Alert(
       "Lane Change Canceled",
       "Returning to Lane",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)
   side = "Left" if meta.laneChangeDirection == log.LaneChangeDirection.left else "Right"
-  if meta.kovaAutoLaneChange == log.KovaAutoLaneChange.edgeLane:
+  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.edgeLane:
     # the navigation reports the outermost lane: no automatic lane change that way (UI shows it translated)
     text = "Leftmost Lane: No Auto Lane Change" if side == "Left" else "Rightmost Lane: No Auto Lane Change"
     return Alert(
@@ -36,7 +36,7 @@ def auto_lane_change_alert(CP, CS, sm, metric: bool, soft_disable_time: int, per
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
-  if meta.kovaAutoLaneChange == log.KovaAutoLaneChange.waiting:
+  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.waiting:
     text = f"Waiting for {side} Lane to Clear"
   else:
     text = f"Changing Lanes {side} Automatically"

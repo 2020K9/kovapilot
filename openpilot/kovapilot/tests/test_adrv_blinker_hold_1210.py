@@ -24,6 +24,7 @@ import pytest
 
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config import setting_conditions as sc
@@ -41,7 +42,7 @@ from openpilot.kovapilot.vehicle.auto_blinker import (ADRV_HOLD_FLAG, FLAG, adrv
 # KOVA kova_adrvonly2_1210 (proposed): the KOVA flags are in CarParams.kovaFlags
 from openpilot.kovapilot.tests.kova_flags_compat_1210 import KOVA_OLD_CANFD_ANGLE_STEERING, kova_flags_kw, kova_spas
 
-LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, log.KovaTurnSignal
+LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, custom.KovaTurnSignal
 ADRV_HOLD_KEY = "steering.driver_blinker_adrv_hold"  # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): the retired labs switch
 CATALOG = load_bundled_catalog()
 ADRV_ON = {"labs.enabled": 1, "steering.lane_change_mode": 2, "steering.auto_blinker": 2, ADRV_HOLD_KEY: 1}
@@ -280,7 +281,7 @@ def test_controlsd_lights_that_side_and_marks_the_hold():
     model_v2 = log.ModelDataV2.new_message()
     model_v2.meta.kovaTurnSignal = value
     CC = car.CarControl.new_message()
-    exec(block, {"log": log, "model_v2": model_v2.as_reader(), "CC": CC})
+    exec(block, {"log": log, "custom": custom, "model_v2": model_v2.as_reader(), "CC": CC})  # kova_up10_1215 3부: custom.KovaTurnSignal
     assert (CC.kovaLeftTurnSignal, CC.kovaRightTurnSignal, CC.kovaTurnSignalHold) == expected, value
 
 

@@ -31,6 +31,7 @@ import pytest
 
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config import setting_conditions as sc
@@ -44,7 +45,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 # KOVA kova_adrvonly2_1210 (proposed): the KOVA flags are in CarParams.kovaFlags
 from openpilot.kovapilot.tests.kova_flags_compat_1210 import KOVA_0X1EA_CAR, kova_spas
 
-LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, log.KovaTurnSignal
+LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, custom.KovaTurnSignal
 DM = log.DriverMonitoringState
 KEY = "steering.lane_change_one_touch_hold"
 SEC = 1_000_000_000

@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.kovapilot.lateral import lane_centering as lc
 from openpilot.kovapilot.lateral.lane_centering import (ACCEL_MAX, ACCEL_RATE_MAX, CURVE_CAP_GAIN, DT, CenteringIcon, Centering,
                                                        Inputs, LaneCentering, Sample, State, corrected_curvature)
@@ -570,7 +571,7 @@ def test_update_modeld_with_a_model_message_and_meta():
     out = lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
   assert out > 0.
   lcn.publish(msg.modelV2.meta)
-  assert msg.modelV2.meta.kovaLaneCentering == log.KovaLaneCentering.active
+  assert msg.modelV2.meta.kovaLaneCentering == custom.KovaLaneCentering.active
   assert msg.modelV2.meta.kovaLaneCenteringAccel == pytest.approx(lcn.accel, rel=1e-6)
   # each modeld condition
   for why, args in (("lane change", (_sm(), _cs(), log.LaneChangeState.preLaneChange, _ALC())),
@@ -588,10 +589,10 @@ def test_update_modeld_with_a_model_message_and_meta():
   lcn = LaneCentering(setting=1)
   for _ in range(60):
     lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
-  msg.modelV2.meta.kovaTurnSignal = log.KovaTurnSignal.left
+  msg.modelV2.meta.kovaTurnSignal = custom.KovaTurnSignal.left
   outs = [lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6) for _ in range(12)]
   assert outs[-1] == 0. and lcn.reason == "nav_turn_signal"
-  msg.modelV2.meta.kovaTurnSignal = log.KovaTurnSignal.none
+  msg.modelV2.meta.kovaTurnSignal = custom.KovaTurnSignal.none
   msg.modelV2.meta.desireState = [0.7, 0., 0., 0.3, 0., 0., 0., 0.]
   lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
   assert lcn.reason == "desire"
@@ -857,10 +858,10 @@ def test_setting_in_the_catalog():
 
 
 def test_log_fields():
-  from openpilot.cereal import log, messaging
+  from openpilot.cereal import messaging
   msg = messaging.new_message('modelV2')
   msg.modelV2.meta.kovaLaneCentering = "fading"
   msg.modelV2.meta.kovaLaneCenteringAccel = -0.12
-  assert msg.modelV2.meta.kovaLaneCentering == log.KovaLaneCentering.fading
+  assert msg.modelV2.meta.kovaLaneCentering == custom.KovaLaneCentering.fading
   for value, name in lc.STATE_NAMES.items():
-    assert getattr(log.KovaLaneCentering, name) == value, name
+    assert getattr(custom.KovaLaneCentering, name) == value, name

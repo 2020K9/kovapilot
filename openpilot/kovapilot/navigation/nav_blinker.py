@@ -64,6 +64,7 @@ from dataclasses import dataclass
 from opendbc.car.hyundai.values import HyundaiSafetyFlags
 from opendbc.car.hyundai.values import HyundaiKovaFlags  # KOVA kova_adrvonly2_1210: CarParams.kovaFlags
 from opendbc.car.kova_flags import kova_flags  # KOVA kova_adrvonly2_1210: 우리 표시는 kovaFlags 칸에
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.navigation.guidance import guidance_reported
@@ -115,7 +116,7 @@ SETTING_POLL_FRAMES = int(1.0 / DT_MDL)
 
 LaneChangeState = log.LaneChangeState
 LaneChangeDirection = log.LaneChangeDirection
-TurnSignal = log.KovaTurnSignal
+TurnSignal = custom.KovaTurnSignal
 
 
 def nav_blinker_output_supported(CP) -> bool:
@@ -366,7 +367,7 @@ class NavBlinker:
 
   # ---- one model frame
   def update(self, sm, now_ns: int, lane_change_state, lane_change_direction) -> int:
-    """The turn signal to light now (log.KovaTurnSignal)."""
+    """The turn signal to light now (custom.KovaTurnSignal)."""
     self.poll_setting()
     CS = sm["carState"]
     CC = sm["carControl"]

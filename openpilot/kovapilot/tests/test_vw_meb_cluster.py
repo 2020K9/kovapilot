@@ -8,6 +8,7 @@ import pytest
 from opendbc.car.structs import car
 from opendbc.car.volkswagen.values import CAR
 from opendbc.car.volkswagen.interface import CarInterface
+from openpilot.cereal import custom  # KOVA kova_up10_1215 3부: our capnp types are in custom.capnp
 from openpilot.cereal import log
 from openpilot.kovapilot.hud import vw_meb_cluster as vc
 from openpilot.kovapilot.longitudinal.limit_display import BUMP, CAMERA, CURVE, NAV_TURN, NONE, ROAD_LIMIT, SECTION
@@ -31,7 +32,7 @@ def radar(d_rel=0., status=False):
 
 
 def navigation(turn_type=-1, distance=1000., road_limit=0, source="kovaNaviV2"):
-  n = log.KovaNavigation.new_message()
+  n = custom.KovaNavigation.new_message()
   n.source, n.guidanceActive, n.selectedRoadLimitKph = source, True, road_limit
   n.current.valid, n.current.turnType, n.current.distanceM = True, turn_type, distance
   return n

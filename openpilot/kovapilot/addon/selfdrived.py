@@ -12,7 +12,7 @@ KOVA: selfdrived 우리 몸통(믹스인) — 순정 selfdrived.py 는 가져오
 import os
 import time
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
 from openpilot.common.swaglog import cloudlog
@@ -121,13 +121,13 @@ class SelfdriveDAddon:
   def _kova_lane_change(self, CS) -> None:
     """The stock lane change events with our automatic lane change (returning, waiting, edge lane) and blind spot judgement."""
     auto_lane_change = self.sm['modelV2'].meta.kovaAutoLaneChange
-    if auto_lane_change == log.KovaAutoLaneChange.returning:
+    if auto_lane_change == custom.KovaAutoLaneChange.returning:
       self.events.add(EventName.autoLaneChange)
     elif self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
       if lane_change_blocked_alert(CS, self.sm['modelV2'].meta):
         self.events.add(EventName.laneChangeBlocked)
-      elif auto_lane_change != log.KovaAutoLaneChange.none:
+      elif auto_lane_change != custom.KovaAutoLaneChange.none:
         self.events.add(EventName.autoLaneChange)
       else:
         if direction == LaneChangeDirection.left:
