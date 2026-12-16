@@ -47,6 +47,59 @@ function optionText(setting, value) {
   return String(value);
 }
 
+// ---- the words the comma sends -> their Korean line (one place: fix2 [전달 화면 글]; a new word gets its line here, the
+// tests test_git_stage_guard_1216 / test_kovaweb_screen_text_1216 read the words from the code and check each has one) ----
+// the phase of a Git stage (git_stage.PHASES)
+const STAGE_TEXT = {
+  none: "준비한 판 없음", preparing: "준비 중(받는 중) — 지금 판 그대로", ready: "준비 끝 — 다음 재부팅 때 바뀜",
+  failed: "준비 실패 — 지금 판 그대로", cancelled: "취소함 — 지금 판 그대로", swapped: "바꿔 넣음 — 확인 중",
+  installed: "새 판으로 켜짐", rolledBack: "새 판이 안 켜져 직전 판으로 돌아감",
+};
+// the reason of a stage state (git_stage.REASONS - test_git_stage_guard_1216 keeps one line for each)
+const STAGE_REASON = {
+  busy: "다른 준비가 도는 중입니다",
+  invalidTarget: "가지나 커밋 요청이 틀렸습니다",
+  previousPending: "직전에 바꾼 판이 아직 확인 전입니다(잘 켜지면 다시 할 수 있습니다)",
+  noSpace: "저장 공간이 모자랍니다",
+  fetchFailed: "받지 못했습니다(연결)",
+  targetMissing: "그 커밋이 그 가지에 없습니다",
+  guardUnsupported: "이 판은 켜지지 않을 때 되돌리는 보호 코드가 없어 준비하지 않았습니다",
+  submoduleFetchFailed: "하위 저장소를 받지 못했습니다",
+  lfsFailed: "큰 파일(LFS)을 받지 못했습니다",
+  integrityFailed: "준비한 파일이 커밋과 달라 쓰지 않았습니다",
+  cancelled: "취소했습니다",
+  prepareFailed: "준비 중 오류가 났습니다",
+  interrupted: "준비가 중간에 끊겼습니다",
+  candidateMissing: "준비한 판이 없어졌습니다",
+  swapFailed: "바꿔 넣지 못했습니다",
+  buildFailed: "새 판이 빌드되지 않았습니다",
+  startTimeout: "새 판이 3분 안에 켜지지 않았습니다",
+  rollback: "되돌렸습니다",
+};
+// the detail of a failed candidate check (git_stage.check_candidate) and of a boot that left the candidate for the next one
+// (bootDeferred) - test_kovaweb_screen_text_1216
+const STAGE_DETAIL = {
+  head: "준비한 판의 커밋이 기록과 다릅니다",
+  tree: "준비한 판의 파일 목록(트리)이 커밋과 다릅니다",
+  trackedContent: "커밋에 있는 파일의 내용이 바뀌었습니다",
+  untrackedFile: "커밋에 없는 파일이 더해져 있습니다",
+  ignoredFile: "무시 목록에 든 파일이 더해져 있습니다",
+  lfsContent: "큰 파일(LFS)의 내용이 커밋과 다릅니다",
+  submoduleMissing: "하위 저장소가 없습니다",
+  submoduleHead: "하위 저장소의 커밋이 다릅니다",
+  gitError: "검사하다 Git 오류가 났습니다",
+  timeout: "검사가 5분 안에 끝나지 않았습니다",
+  runningHead: "지금 판의 커밋을 읽지 못했습니다",
+};
+const STAGE_DEFERRED = {
+  busy: "이번 부팅 때 다른 준비가 돌고 있어 바꾸지 않았습니다(다음 부팅 때 다시 봅니다)",
+};
+// the boot apply of reserved values that did not finish (KovaParamsStore.apply_problem, settings document reservedApply)
+const RESERVED_APPLY = {
+  unfinished: "예약한 설정을 이번 부팅에 반영하지 못했습니다(다음 부팅에 다시 반영합니다)",
+  mixed: "일부 설정만 바뀐 채입니다 — 재부팅해 주세요",
+};
+
 // ---- login (owner registration) ----
 async function pairStart() {
   try {
@@ -143,8 +196,28 @@ function settingRow(setting, revision) {
   return row;
 }
 
+// KOVA kova_kovaweb_1216_fix2 [전달 화면 글]: reservedApply (RESERVED_APPLY above), mixed with the names of the settings that hold the
+// new value
+function reservedApplyText(doc) {
+  const problem = doc.reservedApply;
+  if (!problem) return "";
+  let text = RESERVED_APPLY[problem.state] || problem.state;
+  if (problem.state === "mixed" && (problem.keys || []).length) {
+    const names = problem.keys.map((key) => {
+      const setting = (doc.settings || []).find((s) => s.key === key);
+      return setting ? title(setting.title) : key;
+    });
+    text += " · 새 값인 것: " + names.join(", ");
+  }
+  return text;
+}
+
 function renderSettings(doc) {
   kw.settings = doc;
+  const apply = $("kw-settings-apply");
+  apply.textContent = reservedApplyText(doc);
+  apply.className = "kw-state " + (doc.reservedApply && doc.reservedApply.state === "mixed" ? "error" : "warning");
+  show(apply, Boolean(doc.reservedApply));
   const list = $("kw-settings-list");
   list.replaceChildren();
   const groups = new Map();
@@ -190,33 +263,6 @@ async function cancelSetting(key) {
 }
 
 // ---- git ----
-const STAGE_TEXT = {
-  none: "준비한 판 없음", preparing: "준비 중(받는 중) — 지금 판 그대로", ready: "준비 끝 — 다음 재부팅 때 바뀜",
-  failed: "준비 실패 — 지금 판 그대로", cancelled: "취소함 — 지금 판 그대로", swapped: "바꿔 넣음 — 확인 중",
-  installed: "새 판으로 켜짐", rolledBack: "새 판이 안 켜져 직전 판으로 돌아감",
-};
-// the reason of a stage state (git_stage.REASONS - test_git_stage_guard_1216 keeps one line for each)
-const STAGE_REASON = {
-  busy: "다른 준비가 도는 중입니다",
-  invalidTarget: "가지나 커밋 요청이 틀렸습니다",
-  previousPending: "직전에 바꾼 판이 아직 확인 전입니다(잘 켜지면 다시 할 수 있습니다)",
-  noSpace: "저장 공간이 모자랍니다",
-  fetchFailed: "받지 못했습니다(연결)",
-  targetMissing: "그 커밋이 그 가지에 없습니다",
-  guardUnsupported: "이 판은 켜지지 않을 때 되돌리는 보호 코드가 없어 준비하지 않았습니다",
-  submoduleFetchFailed: "하위 저장소를 받지 못했습니다",
-  lfsFailed: "큰 파일(LFS)을 받지 못했습니다",
-  integrityFailed: "준비한 파일이 커밋과 달라 쓰지 않았습니다",
-  cancelled: "취소했습니다",
-  prepareFailed: "준비 중 오류가 났습니다",
-  interrupted: "준비가 중간에 끊겼습니다",
-  candidateMissing: "준비한 판이 없어졌습니다",
-  swapFailed: "바꿔 넣지 못했습니다",
-  buildFailed: "새 판이 빌드되지 않았습니다",
-  startTimeout: "새 판이 3분 안에 켜지지 않았습니다",
-  rollback: "되돌렸습니다",
-};
-
 function renderGit(doc) {
   kw.git = doc;
   const cur = doc.current || {};
@@ -226,8 +272,9 @@ function renderGit(doc) {
   let text = STAGE_TEXT[stage.phase] || stage.phase;
   if (stage.branch) text += " · " + stage.branch + " " + (stage.commit || "").slice(0, 12);
   if (stage.reason) text += " · " + (STAGE_REASON[stage.reason] || stage.reason);
-  if (stage.detail) text += " (" + stage.detail + (stage.path ? " " + stage.path : "") + ")";
+  if (stage.detail) text += " (" + (STAGE_DETAIL[stage.detail] || stage.detail) + (stage.path ? " · " + stage.path : "") + ")";
   if (stage.checkedAt === "boot") text += " · 부팅 직전 검사에서 지금 판 그대로 둠";
+  if (stage.bootDeferred) text += " · " + (STAGE_DEFERRED[stage.bootDeferred] || stage.bootDeferred);
   box.textContent = text;
   box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
     stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
