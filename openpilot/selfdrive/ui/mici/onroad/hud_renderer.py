@@ -13,6 +13,7 @@ from openpilot.selfdrive.ui.mici.onroad.torque_bar import TorqueBar
 from openpilot.selfdrive.ui.ui_state import ui_state, UIStatus, ChestnutState
 from openpilot.kovapilot.display.limit_hud import LimitHud, ink  # KOVA kova_limithudimpl_1211: 제한 동안 설정 속도 옆 목표·까닭 · kova_limithudfix_1211
 from openpilot.kovapilot.display.section_hud import SectionHud  # KOVA kova_sectionavgimpl_1213: 구간 평균 한 줄(보기만)
+from openpilot.kovapilot.display.personality_name import personality_text  # KOVA kova_up10_1215 5부: 성향 글 넷째 칸 = 설정 이름
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.lib.text_measure import measure_text_cached
@@ -178,7 +179,9 @@ class HudRenderer(Widget):
   def _update_state(self) -> None:
     """Update HUD state based on car state and controls state."""
     sm = ui_state.sm
-    personality = str(sm['selfdriveState'].personality) if ui_state.received_since_started("selfdriveState") else ''
+    # KOVA kova_up10_1215 5부 (janpoo 12/16 12:41:53 '2.'): the comma 1.0 popup names our fourth level as the comma four settings do
+    # ('more relaxed', kovapilot/display/personality_name.py), the comma levels as comma 1.0. KOVA: 넷째 칸 = 설정 화면 이름, 1~3칸은 1.0 그대로.
+    personality = personality_text(str(sm['selfdriveState'].personality)) if ui_state.received_since_started("selfdriveState") else ''
     if self._personality and personality != self._personality:
       self._set_speed_changed_time = rl.get_time()
       self._show_personality = True
