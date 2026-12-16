@@ -259,7 +259,7 @@ def test_a_busy_stage_lock_keeps_the_candidate_for_the_next_boot(world):
     assert fingerprint(world.running) == world.before
     assert (world.stage / git_stage.RECORD).exists() and (world.stage / git_stage.NEXT).is_dir()
     state = git_stage.read_state(world.stage)
-    assert (state["phase"], state["bootDeferred"]) == ("ready", "busy"), state
+    assert state["phase"] == "ready" and "bootDeferred" not in state, state  # busy non-owner writes nothing
   assert git_stage.boot(world.running, r=world.stage) is True  # the next boot takes it
   assert world.head(world.running) == world.d1
 

@@ -2,6 +2,7 @@
 import fcntl
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -223,29 +224,48 @@ launch
   assert trace.read_text().splitlines() == (['mark', 'watch'] if build_status == 0 else ['mark', 'rollback', 'watch'])
 
 
-def test_lfs_uses_external_client_never_candidate(rawrepo, tmp_path, monkeypatch):
-  marker = tmp_path / 'CANDIDATE_RAN'
-  tools = rawrepo / 'tools'
-  tools.mkdir()
-  (tools / 'lfs.sh').write_text(f'#!/bin/sh\ntouch {marker}\n')
-  (tools / 'lfs.sh').chmod(0o755)
-  (rawrepo / '.gitattributes').write_text('a.txt filter=lfs\n')
-  external = tmp_path / 'git-lfs'
-  external.write_text('#!/bin/sh\nprintf "%s" "$1" > "$0.called"\n')
-  external.chmod(0o755)
-  monkeypatch.setattr(git_stage.shutil, 'which', lambda name: str(external))
-  git_stage._lfs(rawrepo, rawrepo)
-  assert external.with_name('git-lfs.called').read_text() == 'pull'
-  assert not marker.exists()
+def _lfs_fixture(repo, tmp_path, *, cache=True):
+  import hashlib
+  from openpilot.common.basedir import BASEDIR
+  trusted = tmp_path / "trusted"
+  trusted.mkdir()
+  g(trusted, "init", "-q")
+  (trusted / "lfs.py").write_bytes(Path(BASEDIR, "lfs.py").read_bytes())
+  payload = b"actual model bytes" * 100
+  oid = hashlib.sha256(payload).hexdigest()
+  pointer = f"version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {len(payload)}\n".encode()
+  (repo / "model.bin").write_bytes(pointer)
+  (repo / ".lfsconfig").write_text("[lfs]\n fetchexclude = *\n")
+  (repo / "lfs.py").write_text("raise RuntimeError()\n")
+  g(repo, "add", ".")
+  g(repo, "commit", "-qm", "LFS fixture")
+  if cache:
+    obj = trusted / ".git/lfs/objects" / oid[:2] / oid[2:4] / oid
+    obj.parent.mkdir(parents=True)
+    obj.write_bytes(payload)
+  return trusted, payload, pointer
+
+
+def test_lfs_uses_trusted_client_never_candidate(rawrepo, tmp_path):
+  trusted, payload, _ = _lfs_fixture(rawrepo, tmp_path)
+  before = fingerprint(trusted)
+  assert git_stage._lfs(trusted, rawrepo) == ""
+  assert (rawrepo / "model.bin").read_bytes() == payload
+  assert fingerprint(trusted) == before
+  git_stage.check_candidate(rawrepo, g(rawrepo, "rev-parse", "HEAD"), g(rawrepo, "rev-parse", "HEAD^{tree}"),
+                            scratch=tmp_path, required_lfs="")
 
 
 @pytest.mark.parametrize('available', [False, True])
-def test_missing_or_candidate_lfs_client_fails_closed(rawrepo, monkeypatch, available):
-  (rawrepo / '.gitattributes').write_text('a.txt filter=lfs\n')
-  monkeypatch.setattr(git_stage.shutil, 'which', lambda name: str(rawrepo / 'tools/lfs.sh') if available else None)
+def test_missing_or_candidate_lfs_client_fails_closed(rawrepo, tmp_path, available):
+  trusted, _, _ = _lfs_fixture(rawrepo, tmp_path)
+  if available:
+    trusted = rawrepo
+  else:
+    (trusted / "lfs.py").unlink()
   with pytest.raises(git_stage.StageFailed) as exc:
-    git_stage._lfs(rawrepo, rawrepo)
-  assert (exc.value.reason, exc.value.detail) == ('lfsFailed', 'externalClientMissing')
+    git_stage._lfs(trusted, rawrepo)
+  assert (exc.value.reason, exc.value.detail) == ('lfsFailed', 'trustedClientMissing')
 
 
 def test_nested_submodule_is_recursively_checked(world):
@@ -327,4 +347,232 @@ def test_boot_rechecks_inverted_guard_from_old_prepare(world, monkeypatch):
   assert git_stage.boot(world.running, r=world.stage) is False
   state = git_stage.read_state(world.stage)
   assert (state['reason'], state['detail']) == ('guardUnsupported', 'launch_chffrplus.sh:guardBlock')
+  assert fingerprint(world.running) == world.before
+
+
+def test_required_pointer_fails_even_successful_client(rawrepo, tmp_path):
+  trusted, _, _ = _lfs_fixture(rawrepo, tmp_path)
+  (trusted / 'lfs.py').write_text('def pull(exclude=None):\n  pass\ndef git(*a, **k):\n  return b""\n')
+  assert git_stage._lfs(trusted, rawrepo) == ''
+  with pytest.raises(git_stage.StageFailed) as exc:
+    git_stage.check_candidate(rawrepo, g(rawrepo, 'rev-parse', 'HEAD'), g(rawrepo, 'rev-parse', 'HEAD^{tree}'),
+                              scratch=tmp_path, required_lfs='')
+  assert (exc.value.reason, exc.value.detail, exc.value.path) == ('lfsFailed', 'payloadMissing', 'model.bin')
+
+
+def test_trusted_optional_exclusion_only(rawrepo, tmp_path):
+  trusted, _, pointer = _lfs_fixture(rawrepo, tmp_path)
+  optional = rawrepo / git_stage.LFS_OPTIONAL
+  optional.parent.mkdir(parents=True)
+  optional.write_bytes(pointer)
+  g(rawrepo, 'add', '.')
+  g(rawrepo, 'commit', '-qm', 'optional model fixture')
+  g(trusted, 'config', 'lfs.fetchexclude', git_stage.LFS_OPTIONAL)
+  exclude = git_stage._lfs(trusted, rawrepo)
+  assert exclude == git_stage.LFS_OPTIONAL
+  assert optional.read_bytes() == pointer
+  git_stage.check_candidate(rawrepo, g(rawrepo, 'rev-parse', 'HEAD'), g(rawrepo, 'rev-parse', 'HEAD^{tree}'),
+                            scratch=tmp_path, required_lfs=exclude)
+  g(trusted, 'config', 'lfs.fetchexclude', '*')
+  assert git_stage._lfs_exclude(trusted) == ''
+
+
+def test_actual_trusted_client_http_transport(rawrepo, tmp_path):
+  import http.server
+  import threading
+  trusted, payload, _ = _lfs_fixture(rawrepo, tmp_path, cache=False)
+  seen = []
+  class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+      seen.append(self.path)
+      self.send_response(200)
+      self.end_headers()
+      self.wfile.write(payload)
+    def log_message(self, *args):
+      pass
+  server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+  thread = threading.Thread(target=server.serve_forever)
+  thread.start()
+  # Execute the real committed download_http/download_one/pull path; replace only
+  # the trusted source's URL literal so traffic stays on the loopback fake bucket.
+  client = trusted / 'lfs.py'
+  client.write_text(client.read_text().replace('https://huggingface.co', f'http://127.0.0.1:{server.server_port}'))
+  try:
+    git_stage._lfs(trusted, rawrepo)
+  finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+  assert len(seen) == 1 and seen[0].startswith('/buckets/commaai/openpilot-lfs/resolve/sha256/')
+  assert (rawrepo / 'model.bin').read_bytes() == payload
+
+
+def test_corrupt_same_size_cached_payload_fails_hash(rawrepo, tmp_path):
+  trusted, payload, _ = _lfs_fixture(rawrepo, tmp_path)
+  obj = next((trusted / '.git/lfs/objects').glob('??/??/*'))
+  obj.write_bytes(b'X' * len(payload))
+  git_stage._lfs(trusted, rawrepo)
+  with pytest.raises(git_stage.StageFailed) as exc:
+    git_stage.check_candidate(rawrepo, g(rawrepo, 'rev-parse', 'HEAD'), g(rawrepo, 'rev-parse', 'HEAD^{tree}'),
+                              scratch=tmp_path, required_lfs='')
+  assert exc.value.detail == 'lfsContent'
+
+
+def test_full_prepare_real_client_and_boot_missing_payload(world):
+  from openpilot.common.basedir import BASEDIR
+  import hashlib
+  source = world.tmp / 'work'
+  payload = b'font bytes' * 200
+  oid = hashlib.sha256(payload).hexdigest()
+  pointer = f'version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {len(payload)}\n'.encode()
+  (source / 'font.ttf').write_bytes(pointer)
+  (source / '.lfsconfig').write_text('[lfs]\n fetchexclude = *\n')
+  (source / 'lfs.py').write_text('raise RuntimeError("candidate client")\n')
+  g(source, 'add', '.')
+  g(source, 'commit', '-qm', 'real preparation LFS')
+  g(source, 'push', str(world.tmp / 'origin.git'), 'dev')
+  (world.running / 'lfs.py').write_bytes(Path(BASEDIR, 'lfs.py').read_bytes())
+  obj = world.running / '.git/lfs/objects' / oid[:2] / oid[2:4] / oid
+  obj.parent.mkdir(parents=True)
+  obj.write_bytes(payload)
+  world.before = fingerprint(world.running)
+  world.ready()
+  candidate = world.stage / git_stage.NEXT
+  assert (candidate / 'font.ttf').read_bytes() == payload
+  assert fingerprint(world.running) == world.before
+  (candidate / 'font.ttf').write_bytes(pointer)
+  assert git_stage.boot(world.running, r=world.stage) is False
+  assert git_stage.read_state(world.stage)['detail'] == 'payloadMissing'
+  assert fingerprint(world.running) == world.before
+
+
+def test_cancel_requested_just_before_publish_prevents_ready(world, monkeypatch):
+  real = git_stage.disk_free
+  calls = []
+  def free(path):
+    calls.append(True)
+    if len(calls) == 2:
+      assert git_stage.cancel(world.stage)['cancelRequested'] is True
+    return real(path)
+  state = git_stage.prepare(world.running, {'branch': 'dev'}, r=world.stage, free=free)
+  assert state['phase'] == 'cancelled'
+  assert not (world.stage / git_stage.RECORD).exists()
+  assert not (world.stage / git_stage.NEXT).exists()
+
+
+def test_cancel_writer_cannot_ack_during_ready_publication(world, monkeypatch):
+  import threading
+  started, finished = threading.Event(), threading.Event()
+  replies, threads = [], []
+  real = git_stage._write_json
+  def cancel_thread():
+    started.set()
+    replies.append(git_stage.cancel(world.stage))
+    finished.set()
+  def publish(path, value):
+    if path == world.stage / git_stage.RECORD:
+      thread = threading.Thread(target=cancel_thread)
+      threads.append(thread)
+      thread.start()
+      assert started.wait(5)
+      # Gate is held across final cancel check and ready publication.
+      with open(world.stage / 'cancel.lock', 'a') as probe:
+        with pytest.raises(BlockingIOError):
+          fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+      assert not finished.is_set()
+    return real(path, value)
+  monkeypatch.setattr(git_stage, '_write_json', publish)
+  state = git_stage.prepare(world.running, {'branch': 'dev'}, r=world.stage)
+  for thread in threads:
+    thread.join(5)
+    assert not thread.is_alive()
+  assert state['phase'] == 'ready'
+  assert not replies[0].get('cancelRequested')
+  assert not (world.stage / 'cancel').exists()
+
+
+def test_guard_finalizers_hold_stage_lock(world, monkeypatch):
+  world.ready()
+  assert git_stage.boot(world.running, r=world.stage)
+  real = git_stage._remove
+  seen = []
+  def remove(path):
+    with open(world.stage / 'lock', 'a') as lock:
+      with pytest.raises(BlockingIOError):
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    seen.append(path)
+    real(path)
+  monkeypatch.setattr(git_stage, '_remove', remove)
+  assert git_stage.rollback(world.running, 'buildFailed')
+  assert seen
+
+
+def test_installed_holds_stage_lock(world, monkeypatch):
+  world.ready()
+  assert git_stage.boot(world.running, r=world.stage)
+  real = git_stage._remove
+  def remove(path):
+    with open(world.stage / 'lock', 'a') as lock:
+      with pytest.raises(BlockingIOError):
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    real(path)
+  monkeypatch.setattr(git_stage, '_remove', remove)
+  git_stage.installed(world.running)
+  assert git_stage.read_state(world.stage)['phase'] == 'installed'
+
+
+def test_unsupported_trusted_download_fails_closed(rawrepo, tmp_path):
+  import http.server
+  import threading
+  trusted, _, _ = _lfs_fixture(rawrepo, tmp_path, cache=False)
+  class Missing(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+      self.send_error(404)
+    def log_message(self, *args):
+      pass
+  server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Missing)
+  thread = threading.Thread(target=server.serve_forever)
+  thread.start()
+  client = trusted / 'lfs.py'
+  client.write_text(client.read_text().replace('https://huggingface.co', f'http://127.0.0.1:{server.server_port}'))
+  try:
+    with pytest.raises(git_stage.StageFailed) as exc:
+      git_stage._lfs(trusted, rawrepo)
+  finally:
+    server.shutdown()
+    thread.join()
+    server.server_close()
+  assert (exc.value.reason, exc.value.detail) == ('lfsFailed', 'trustedClientFailed')
+
+
+def test_spawn_does_not_publish_unowned_state(world, monkeypatch):
+  world.ready()
+  before = (world.stage / git_stage.STATE).read_bytes()
+  class Proc:
+    def wait(self):
+      pass
+  def start(*args, **kwargs):
+    assert (world.stage / git_stage.STATE).read_bytes() == before
+    return Proc()
+  monkeypatch.setattr(git_stage.subprocess, 'Popen', start)
+  git_stage.spawn(world.running, {'branch': 'dev'}, r=world.stage)
+  assert (world.stage / git_stage.STATE).read_bytes() == before
+
+
+def test_zero_exit_no_payload_cannot_prepare_ready(world, monkeypatch):
+  import hashlib
+  source = world.tmp / 'work'
+  payload = b'missing updater'
+  oid = hashlib.sha256(payload).hexdigest()
+  (source / 'updater').write_text(f'version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {len(payload)}\n')
+  (source / '.lfsconfig').write_text('[lfs]\n fetchexclude = *\n')
+  g(source, 'add', '.')
+  g(source, 'commit', '-qm', 'required updater fixture')
+  g(source, 'push', str(world.tmp / 'origin.git'), 'dev')
+  (world.running / 'lfs.py').write_text('def pull(exclude=None):\n  pass\ndef git(*a, **k):\n  return b""\n')
+  world.before = fingerprint(world.running)
+  state = git_stage.prepare(world.running, {'branch': 'dev'}, r=world.stage)
+  assert (state['phase'], state['reason'], state['detail']) == ('failed', 'lfsFailed', 'payloadMissing')
+  assert not (world.stage / git_stage.NEXT).exists()
+  assert not (world.stage / git_stage.RECORD).exists()
   assert fingerprint(world.running) == world.before

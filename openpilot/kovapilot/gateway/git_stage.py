@@ -205,6 +205,15 @@ def folder_size(repo) -> int:
   return total
 
 
+@contextlib.contextmanager
+def _request_lock(r):
+  # Lock order: stage lock (if owned), then request lock. A busy cancel never
+  # waits for the stage lock while holding this gate.
+  with open(r / "cancel.lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    yield
+
+
 def _check_cancel(r: Path) -> None:
   if (r / "cancel").exists():
     raise StageFailed("cancelled")
@@ -235,36 +244,70 @@ def _submodules(repo: Path, tmp: Path, commit: str) -> None:
   git(tmp, "submodule", "sync", "--recursive")  # their origin URLs again
 
 
-def _link_tree(source: Path, target: Path) -> None:
-  for base, _, files in os.walk(source):
-    rel = Path(base).relative_to(source)
-    (target / rel).mkdir(parents=True, exist_ok=True)
-    for name in files:
-      dst = target / rel / name
-      if not dst.exists():
-        try:
-          os.link(Path(base, name), dst)
-        except OSError:
-          shutil.copy2(Path(base, name), dst)
+# Only this separately selected optional eGPU model is excluded by the committed
+# CI/release policy. Never accept candidate .lfsconfig fetchexclude=* as readiness.
+LFS_OPTIONAL = "openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl"
 
 
-def _lfs(repo: Path, tmp: Path) -> None:
-  if not git(tmp, "ls-files", ":(attr:filter=lfs)").strip():
-    return
+def _lfs_exclude(repo: Path) -> str:
+  # The running checkout, not the candidate, owns the policy. lfs.py reads Git
+  # config (not .lfsconfig); retain its narrow optional-model exclusion only.
+  value = git(repo, "config", "--get", "lfs.fetchexclude", check=False).strip()
+  return LFS_OPTIONAL if LFS_OPTIONAL in [p.strip().lstrip("/") for p in value.split(",")] else ""
+
+
+# Run the trusted running client in isolated Python, with the candidate as cwd.
+# Preserve its HF source/custom buckets, cache, download validation and materializer.
+# Its install/filter migration is not needed for staging; its final stat refresh
+# is also omitted because that could run candidate-defined clean filters.
+LFS_PULL = r'''
+import runpy, sys
+module = runpy.run_path(sys.argv[1], run_name="kova_trusted_lfs")
+globals_ = module["pull"].__globals__
+git = globals_["git"]
+def safe_git(*args, **kwargs):
+  if args and args[0] == "update-index" and "--refresh" in args:
+    return b""
+  return git("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args, **kwargs)
+globals_["git"] = safe_git
+globals_["install"] = lambda: None
+module["pull"](sys.argv[2])
+'''
+
+
+def _lfs(repo: Path, tmp: Path) -> str:
+  # Discover pointers from committed objects, not attribute/config selection.
+  deadline = time.monotonic() + CHECK_TIMEOUT
+  blobs = {}
+  for entry in filter(None, _check_git(tmp, deadline, "ls-tree", "-rz", "HEAD").split(b"\0")):
+    meta, path = entry.split(b"\t", 1)
+    mode, _, oid = meta.split()
+    if mode in (b"100644", b"100755"):
+      blobs.setdefault(oid, []).append((path, mode))
+  exclude = _lfs_exclude(repo)
+  pointers = _lfs_pointers(tmp, blobs, deadline)
+  if not pointers:
+    return exclude
+  client = repo / "lfs.py"
+  if not client.is_file() or client.is_symlink() or client.resolve().is_relative_to(tmp.resolve()):
+    raise StageFailed("lfsFailed", "trustedClientMissing")
   source = Path(git(repo, "rev-parse", "--absolute-git-dir").strip()) / "lfs" / "objects"
   if source.is_dir():
-    _link_tree(source, Path(git(tmp, "rev-parse", "--absolute-git-dir").strip()) / "lfs" / "objects")
-  # Never execute a client supplied by the candidate (including tools/lfs.sh).
-  executable = shutil.which("git-lfs")
-  if executable is None or Path(executable).resolve().is_relative_to(tmp.resolve()):
-    raise StageFailed("lfsFailed", "externalClientMissing")
+    # Copy, not hardlink: the trusted client's cache touch must not mutate running metadata.
+    destination = Path(git(tmp, "rev-parse", "--absolute-git-dir").strip()) / "lfs" / "objects"
+    for _, oid, size, _ in pointers.values():
+      relative = Path(oid[:2], oid[2:4], oid)
+      cached = source / relative
+      if cached.is_file() and not cached.is_symlink() and cached.stat().st_size == size:
+        (destination / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cached, destination / relative)
   try:
-    subprocess.run([str(Path(executable).resolve()), "pull"], cwd=tmp, check=True, capture_output=True,
-                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1",
-                        "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": "/dev/null"},
-                   timeout=link_switch.LFS_TIMEOUT)
+    subprocess.run([sys.executable, "-I", "-c", LFS_PULL, str(client.resolve()), exclude], cwd=tmp,
+                   check=True, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
+                   "GIT_NO_REPLACE_OBJECTS": "1"}, timeout=link_switch.LFS_TIMEOUT)
   except (subprocess.SubprocessError, OSError) as exc:
-    raise StageFailed("lfsFailed", "externalClientFailed") from exc
+    raise StageFailed("lfsFailed", "trustedClientFailed") from exc
+  return exclude
 
 
 def _script(folder: Path, name: str):
@@ -372,7 +415,7 @@ def _raw_file(path: Path, st, deadline: float, *, algorithm="sha1", blob=True) -
   return digest.hexdigest()
 
 
-def _check_files(folder: Path, commit: str, prefix: str, deadline: float) -> None:
+def _check_files(folder: Path, commit: str, prefix: str, deadline: float, required_lfs=None) -> None:
   """Raw committed objects versus lstat/readlink/streamed bytes; no refresh/status/clean filters."""
   entries, blobs, gitlinks, directories = {}, {}, {}, set()
   for entry in filter(None, _check_git(folder, deadline, "ls-tree", "-rz", commit).split(b"\0")):
@@ -427,6 +470,8 @@ def _check_files(folder: Path, commit: str, prefix: str, deadline: float) -> Non
     else:
       _, digest, size, body = pointer
       if st.st_size == len(body) and _raw_file(path, st, deadline) == oid.decode():
+        if required_lfs is not None and prefix + name != required_lfs:
+          raise StageFailed("lfsFailed", "payloadMissing", prefix + name)
         continue
       if st.st_size != size or _raw_file(path, st, deadline, algorithm="sha256", blob=False) != digest:
         raise StageFailed("integrityFailed", "lfsContent", prefix + name)
@@ -455,10 +500,10 @@ def _check_files(folder: Path, commit: str, prefix: str, deadline: float) -> Non
       raise StageFailed("integrityFailed", "submoduleMissing", prefix + name)
     if _check_git(sub, deadline, "rev-parse", "--verify", "HEAD").decode().strip() != sub_commit:
       raise StageFailed("integrityFailed", "submoduleHead", prefix + name)
-    _check_files(sub, sub_commit, f"{prefix}{name}/", deadline)
+    _check_files(sub, sub_commit, f"{prefix}{name}/", deadline, required_lfs)
 
 
-def check_candidate(folder, commit, tree, *, scratch) -> None:
+def check_candidate(folder, commit, tree, *, scratch, required_lfs=None) -> None:
   """The candidate check - the same at the end of prepare and right before boot swaps it in. Raises StageFailed: integrityFailed
   (detail: head, tree, trackedContent, trackedMode, trackedType, symlinkContent, untrackedFile, ignoredFile, lfsContent,
   submoduleMissing, submoduleHead, gitError, timeout; path) or guardUnsupported (detail: guard_gap). Nothing in the folder
@@ -469,7 +514,10 @@ def check_candidate(folder, commit, tree, *, scratch) -> None:
   - no untracked and no ignored file (prepare itself leaves none - measured on a full-size candidate, kova_kovaweb_1216_fix1);
   - every submodule (recursively) checked out at its gitlink, checked the same way;
   - guard_gap(folder) is None.
-  A git error, or more than CHECK_TIMEOUT for all of it, fails it as well."""
+  A git error, or more than CHECK_TIMEOUT for all of it, fails it as well. This is completed-candidate
+  integrity, not a prepare sandbox: submodule checkout has separate Git execution/settings.
+  required_lfs=None permits raw pointers for integrity-only callers; prepare/boot pass the trusted
+  narrow exclusion and require all other pointers to have materialized payloads."""
   folder = Path(folder)
   deadline = time.monotonic() + CHECK_TIMEOUT
   try:
@@ -479,7 +527,7 @@ def check_candidate(folder, commit, tree, *, scratch) -> None:
       raise StageFailed("integrityFailed", "head")
     if _check_git(folder, deadline, "rev-parse", "--verify", "HEAD^{tree}").decode().strip() != tree:
       raise StageFailed("integrityFailed", "tree")
-    _check_files(folder, commit, "", deadline)
+    _check_files(folder, commit, "", deadline, required_lfs)
   except StageFailed:
     raise
   except subprocess.TimeoutExpired as exc:
@@ -507,8 +555,9 @@ def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None,
       fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
       return {"phase": "failed", "reason": "busy", **keep}
-    write_state({"phase": "preparing", "pid": os.getpid(), **keep}, r)
-    (r / "cancel").unlink(missing_ok=True)
+    with _request_lock(r):
+      (r / "cancel").unlink(missing_ok=True)
+      write_state({"phase": "preparing", "pid": os.getpid(), **keep}, r)
     tmp = r / TMP
     try:
       if not isinstance(branch, str) or not branch or branch.startswith("-"):
@@ -546,30 +595,33 @@ def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None,
         raise StageFailed("guardUnsupported", gap)
       _submodules(repo, tmp, target)
       _check_cancel(r)
-      _lfs(repo, tmp)
+      lfs_exclude = _lfs(repo, tmp)
       if tamper is not None:
         tamper(tmp)  # tests only: a broken checkout
       tree = git(tmp, "rev-parse", "--verify", f"{target}^{{tree}}").strip()
-      check_candidate(tmp, target, tree, scratch=r)  # the check boot makes again right before the swap
+      check_candidate(tmp, target, tree, scratch=r, required_lfs=lfs_exclude)  # the check boot makes again right before the swap
       if free(r) < MARGIN:
         raise StageFailed("noSpace")
-      _check_cancel(r)
-      os.replace(tmp, r / NEXT)
-      record = {"commit": target, "branch": branch, "tree": tree, "branchHead": head, "pinned": target != head,
-                "beforeHead": link_switch.checkout(repo)[0]}
-      _write_json(r / RECORD, record)  # last: only now is it the next boot's candidate
-      os.sync()
-      _drop_stock_update(params)
-      state = {"phase": "ready", **record}
+      with _request_lock(r):
+        _check_cancel(r)
+        os.replace(tmp, r / NEXT)
+        record = {"commit": target, "branch": branch, "tree": tree, "branchHead": head, "pinned": target != head,
+                  "beforeHead": link_switch.checkout(repo)[0]}
+        _write_json(r / RECORD, record)  # last: only now is it the next boot's candidate
+        os.sync()
+        _drop_stock_update(params)
+        state = {"phase": "ready", **record}
+        write_state(state, r)
+        return state
     except StageFailed as exc:
       _remove(tmp)
       state = {"phase": "cancelled" if exc.reason == "cancelled" else "failed", **exc.fields(), **keep}
     except (subprocess.SubprocessError, OSError, ValueError):
       _remove(tmp)
       state = {"phase": "failed", "reason": "prepareFailed", **keep}
-    finally:
+    with _request_lock(r):
       (r / "cancel").unlink(missing_ok=True)
-    write_state(state, r)
+      write_state(state, r)
     return state
 
 
@@ -581,17 +633,19 @@ def cancel(r=None) -> dict:
     try:
       fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-      state = read_state(r) or {}
-      if state.get("phase") == "preparing":
-        (r / "cancel").write_text("1\n", encoding="ascii")
-        return {**state, "cancelRequested": True}
-      return {**state, "cancelDeferred": "busy"}
-    (r / RECORD).unlink(missing_ok=True)
-    _remove(r / NEXT)
-    (r / "cancel").unlink(missing_ok=True)
-    state = {**{k: v for k, v in (read_state(r) or {}).items() if k in ("branch", "commit")}, "phase": "cancelled"}
-    write_state(state, r)
-    return state
+      with _request_lock(r):
+        state = read_state(r) or {}
+        if state.get("phase") == "preparing":
+          (r / "cancel").write_text("1\n", encoding="ascii")
+          return {**state, "cancelRequested": True}
+        return {**state, "cancelDeferred": "busy"}
+    with _request_lock(r):
+      (r / RECORD).unlink(missing_ok=True)
+      _remove(r / NEXT)
+      (r / "cancel").unlink(missing_ok=True)
+      state = {**{k: v for k, v in (read_state(r) or {}).items() if k in ("branch", "commit")}, "phase": "cancelled"}
+      write_state(state, r)
+      return state
 
 
 def spawn(repo, job, *, python=sys.executable, r=None):
@@ -603,7 +657,6 @@ def spawn(repo, job, *, python=sys.executable, r=None):
   prefix = ["nice", "-n", "19"]
   if shutil.which("ionice"):
     prefix += ["ionice", "-c", "3"]
-  write_state({"phase": "preparing", "branch": job.get("branch"), "commit": job.get("commit")}, r)
   env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", ROOT_ENV: str(r)}
   with open(r / "prepare.log", "ab") as log:
     proc = subprocess.Popen([*prefix, python, str(Path(__file__).resolve()), "prepare", str(repo), json.dumps(job)],
@@ -645,7 +698,7 @@ def boot(repo, *, r=None, params_root=None) -> bool:
     try:
       fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-      write_state({**(read_state(r) or {}), "bootDeferred": "busy"}, r)  # nothing changes now; the next boot looks again
+      # A non-owner must not overwrite a newer prepare/cancel/rollback state.
       return False
     return _swap(repo, r, params_root)
 
@@ -655,7 +708,7 @@ def _swap(repo: Path, r: Path, params_root) -> bool:
   if record is None or not candidate.is_dir():
     return False
   try:
-    check_candidate(candidate, record.get("commit"), record.get("tree"), scratch=r)
+    check_candidate(candidate, record.get("commit"), record.get("tree"), scratch=r, required_lfs=_lfs_exclude(repo))
     try:
       before = link_switch.checkout(repo)
     except (subprocess.SubprocessError, OSError) as exc:
@@ -706,24 +759,28 @@ def rollback(repo, reason, *, params=None) -> bool:
   if previous is None or not previous.is_dir():
     return link_switch.rollback(repo, reason, params=params)
   r = previous.parent
-  try:
-    failed_commit = link_switch.checkout(repo)[0]
-  except (subprocess.SubprocessError, OSError):
-    failed_commit = None
-  _remove(r / FAILED)
-  os.replace(repo, r / FAILED)
-  os.replace(previous, repo)
-  link_switch.drop_staged_update(params)
-  before = swap.get("before") or [None, None]
-  if before[1]:
-    _put_param(None, "UpdaterTargetBranch", before[1])
-  # the restored folder's own KovaLink state says what happened (link_switch.watch adds its detail to it); nothing else of it
-  # is written
-  link_switch.write_state(repo, {"operation": "stage", "phase": "rolledBack", "reason": reason, "rolledBackFrom": failed_commit,
-                                 "commit": before[0], "branch": before[1]})
-  write_state({"phase": "rolledBack", "reason": reason, "rolledBackFrom": failed_commit, "commit": before[0], "branch": before[1]}, r)
-  os.sync()
-  return True
+  with open(r / "lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if not previous.is_dir() or _read_json(directory / SWAP) != swap:
+      return False
+    try:
+      failed_commit = link_switch.checkout(repo)[0]
+    except (subprocess.SubprocessError, OSError):
+      failed_commit = None
+    _remove(r / FAILED)
+    os.replace(repo, r / FAILED)
+    os.replace(previous, repo)
+    link_switch.drop_staged_update(params)
+    before = swap.get("before") or [None, None]
+    if before[1]:
+      _put_param(None, "UpdaterTargetBranch", before[1])
+    # the restored folder's own KovaLink state says what happened (link_switch.watch adds its detail to it); nothing else of it
+    # is written
+    link_switch.write_state(repo, {"operation": "stage", "phase": "rolledBack", "reason": reason, "rolledBackFrom": failed_commit,
+                                   "commit": before[0], "branch": before[1]})
+    write_state({"phase": "rolledBack", "reason": reason, "rolledBackFrom": failed_commit, "commit": before[0], "branch": before[1]}, r)
+    os.sync()
+    return True
 
 
 def installed(repo) -> None:
@@ -734,10 +791,16 @@ def installed(repo) -> None:
   if swap is None:
     return
   previous = Path(swap.get("previousDir", ""))
-  (directory / SWAP).unlink(missing_ok=True)
-  if previous.name == PREVIOUS and previous.is_dir():
-    _remove(previous)
-  write_state({"phase": "installed", "commit": swap.get("commit"), "branch": swap.get("branch")}, previous.parent)
+  if previous.name != PREVIOUS or not previous.parent.is_dir():
+    return
+  with open(previous.parent / "lock", "a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    if _read_json(directory / SWAP) != swap:
+      return
+    (directory / SWAP).unlink(missing_ok=True)
+    if previous.name == PREVIOUS and previous.is_dir():
+      _remove(previous)
+    write_state({"phase": "installed", "commit": swap.get("commit"), "branch": swap.get("branch")}, previous.parent)
 
 
 def watch(repo, **kwargs) -> bool:
