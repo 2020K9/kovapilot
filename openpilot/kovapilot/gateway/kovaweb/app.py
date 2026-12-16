@@ -11,7 +11,11 @@ app is for the browser and has its own rules (web_guard):
   X-Kovaweb-Csrf (derived from the cookie, read by the page through GET /api/session).
 The parts (owner registration, settings, Git, network, restart) add their routes with attach(); none of them asks for a
 vehicle state (janpoo 12/16 09:06 '모든 변경은 주행중에도 가능') except the code on the comma screen (D1).
-KOVA: 웹 = 따로 듣는 곳·세션·같은 출처·CSRF, 링크 토큰은 웹에서 안 통함.
+KOVA kova_kovaweb_1216_webfix W1·W2 (janpoo 12/17 01:01·01:03·01:05): the same port takes plain http with one fixed redirect
+(kovaweb/listener.py - it never reaches this app), and with the VPN on the page is also at <tailnet IPv4>:WEB_PORT - the
+connections tailscaled hands to 127.0.0.1 (kovaweb/vpn.py): web_guard takes them only while the VPN is connected and from
+tailscaled, with Host and Origin the tailnet IPv4; request[VIA_VPN] tells the parts (no VPN change over the VPN).
+KOVA: 웹 = 따로 듣는 곳·세션·같은 출처·CSRF, 링크 토큰은 웹에서 안 통함 · VPN 주소로도(tailscaled 가 넘긴 연결만).
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from aiohttp import web
 
 from openpilot.kovapilot.gateway.kovaweb import STATIC_DIR
 from openpilot.kovapilot.gateway.kovaweb.sessions import COOKIE, SESSION_SECONDS, WebSessions, csrf_token
+from openpilot.kovapilot.gateway.kovaweb.vpn import LISTEN_HOST as VPN_LISTEN_HOST
 
 WEB_PORT = 8085
 MAX_REQUEST_BYTES = 64 * 1024
@@ -43,6 +48,9 @@ ACCESS_KEY = web.AppKey("kovaweb_access", object)
 SESSIONS_KEY = web.AppKey("kovaweb_sessions", WebSessions)
 PARTS_KEY = web.AppKey("kovaweb_parts", list)
 DEVICE_KEY = web.AppKey("kovaweb_device", Callable)
+# KOVA kova_kovaweb_1216_webfix W2: the VPN path (kovaweb/vpn.py VpnPath) and, per request, whether it came that way
+VPN_KEY = web.AppKey("kovaweb_vpn", object)
+VIA_VPN = web.RequestKey("kovaweb_via_vpn", bool)
 SESSION = web.RequestKey("kovaweb_session", object)
 PUBLIC = "kovaweb_public"
 
@@ -89,12 +97,25 @@ async def web_guard(request: web.Request, handler):
   local = request.transport.get_extra_info("sockname") if request.transport else None
   if not request.secure:
     return error(403, "tls_required", "open kovaweb with https")
-  if access is None or not local or not access.accepts_peer(local[0], request.remote or ""):
+  vpn = request.app.get(VPN_KEY)
+  via_vpn = False
+  if access is not None and local and access.accepts_peer(local[0], request.remote or ""):
+    host = local[0]
+  elif vpn is not None and local and local[0] == VPN_LISTEN_HOST:
+    # KOVA kova_kovaweb_1216_webfix W2: a connection tailscaled handed over from <tailnet IPv4>:WEB_PORT - asked again here
+    # (the listener asked at the accept): the VPN connected with a known address, the other end held by tailscaled.
+    peer = request.transport.get_extra_info("peername") if request.transport else None
+    host = vpn.address()
+    if host is None or not peer or not await asyncio.to_thread(vpn.from_daemon, local, peer):
+      return error(403, "vpn_required", "open kovaweb at the comma's VPN address while the VPN is on")
+    via_vpn = True
+  else:
     return error(403, "same_wifi_required", "open kovaweb from a phone on the comma's Wi-Fi")
-  if request.host not in (local[0], f"{local[0]}:{local[1]}"):
-    return error(403, "host_mismatch", "use the comma's Wi-Fi IPv4 address")
+  if request.host not in (host, f"{host}:{local[1]}"):
+    return error(403, "host_mismatch", "use the comma's VPN IPv4 address" if via_vpn else "use the comma's Wi-Fi IPv4 address")
+  request[VIA_VPN] = via_vpn
   if "Authorization" in request.headers:
-    return error(403, "link_token_not_accepted", "kovaweb does not take KovaLink tokens; log in with the code on the comma")
+    return error(403, "link_token_not_accepted", "kovaweb does not take KovaLink tokens; register this browser with the code on the comma")
   change = request.method not in ("GET", "HEAD")
   if change:
     if request.headers.get("Origin") != f"https://{request.host}":
@@ -110,7 +131,7 @@ async def web_guard(request: web.Request, handler):
   route_handler = getattr(request.match_info, "handler", None)
   if not getattr(route_handler, PUBLIC, False):
     if ident is None:
-      return error(401, "login_required", "log in with the code shown on the comma")
+      return error(401, "login_required", "register this browser with the code shown on the comma")
     if change and not sessions.check_csrf(secret, request.headers.get(CSRF_HEADER)):
       return error(403, "csrf_required", "reload the page")
   try:
@@ -118,6 +139,13 @@ async def web_guard(request: web.Request, handler):
   except web.HTTPException as exc:
     _secure_headers(exc)
     raise
+  # KOVA kova_kovaweb_1216_webfix W3 (janpoo 12/17 01:03 '소유자 등록만 하면 바로 쓸수 있게'): a registered browser that is used keeps its
+  # registration - the end moves to 30 days after this use (written at most once a day, sessions.use) and the cookie gets its
+  # Max-Age again then; not when the answer itself set or removed the cookie (a registration, unregistering this browser).
+  # KOVA: 쓸 때마다 끝을 늘림(하루 한 번 쓰기) + 그때 쿠키 max_age 다시.
+  if ident is not None and COOKIE not in response.cookies and not response.prepared:
+    if await asyncio.to_thread(sessions.use, secret):
+      login(response, secret)
   _secure_headers(response)
   return response
 
@@ -145,6 +173,8 @@ async def session_state(request: web.Request) -> web.Response:
     "loggedIn": secret is not None,
     "parts": [name for name, _ in request.app[PARTS_KEY]],
     "device": device() if device is not None else None,
+    # KOVA webfix W2: the page opened at the VPN address (the VPN buttons are not offered there)
+    "viaVpn": request.get(VIA_VPN, False),
   }
   if secret is not None:
     body["csrf"] = csrf_token(secret)
@@ -168,13 +198,16 @@ def login(response: web.Response, secret: str) -> web.Response:
 
 
 def create_web_app(access, sessions: WebSessions, *, device: Callable[[], dict] | None = None,
-                   parts: list[Callable[[web.Application], tuple[str, Callable | None]]] = ()) -> web.Application:
-  """access: the gateway's LanAccess (its Wi-Fi address and the same-network rule); parts: attach(app) -> (name, describe)."""
+                   parts: list[Callable[[web.Application], tuple[str, Callable | None]]] = (), vpn=None) -> web.Application:
+  """access: the gateway's LanAccess (its Wi-Fi address and the same-network rule); parts: attach(app) -> (name, describe);
+  vpn: the VPN path (kovaweb/vpn.py VpnPath) when the comma has Tailscale, else None (Wi-Fi only)."""
   app = web.Application(client_max_size=MAX_REQUEST_BYTES, middlewares=[web_guard])
   app[ACCESS_KEY] = access
   app[SESSIONS_KEY] = sessions
   if device is not None:
     app[DEVICE_KEY] = device
+  if vpn is not None:
+    app[VPN_KEY] = vpn
   app.router.add_get("/", index)
   app.router.add_get("/static/{name}", static_file)
   app.router.add_get("/api/session", session_state)

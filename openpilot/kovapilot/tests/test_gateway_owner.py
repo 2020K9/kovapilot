@@ -11,15 +11,17 @@ from aiohttp import ClientSession, TCPConnector, web
 from openpilot.common.basedir import BASEDIR
 from openpilot.kovapilot.config.kova_params import CRUISE_SYNC_KEY, KovaParamsStore
 from openpilot.kovapilot.gateway import lan
-from openpilot.kovapilot.gateway.app import create_app
+from openpilot.kovapilot.gateway.app import LINK_READ_ONLY_MESSAGE, create_app
 from openpilot.kovapilot.gateway.device_restart import DeviceRestart
 from openpilot.kovapilot.gateway.owner_pairing import (
-  ALERT_TEXT, CODE_SECONDS, MAX_ATTEMPTS, OFFROAD_ALERT, OwnerPairing, PairingBlocked, PairingBusy, PairingExpired,
-  show_pairing_code,
+  ALERT_TEXT, CODE_SECONDS, MAX_ATTEMPTS, OFFROAD_ALERT, OwnerPairing, PairingBlocked, PairingBusy, PairingCodeInvalid,
+  PairingExpired, show_pairing_code,
 )
 from openpilot.kovapilot.gateway.runtime import prepare_tls_identity
 from openpilot.kovapilot.gateway.tailscale import READ_TOKEN_CONTEXT, Tailscale
 from openpilot.kovapilot.tests.test_gateway_app import MemoryBackend
+
+REFUSED = {"error": {"code": "link_read_only", "message": LINK_READ_ONLY_MESSAGE}}
 
 
 class Clock:
@@ -154,6 +156,13 @@ def test_tailscale_accepts_the_paired_owner(tmp_path):
 
 
 def test_paired_phone_gets_owner_actions_over_wifi(tmp_path, monkeypatch, capsys):
+  # KOVA kova_kovaweb_1216_webfix [시험 다시 쓰기 A · T1] (부모 12/17 01:37 T1 = A · janpoo 12/16 18:44:28 'kovaweb A'): the phone's
+  # owner token now comes from the device-side registration kovaweb uses (OwnerPairing start/confirm, as
+  # test_gateway_multiowner::test_concurrent_confirm_and_atomic_failure), with the checks the link answers made (moving, a wrong
+  # code); every link registration request (pair, confirm) and the link restart get 403 link_read_only at the same place and leave
+  # the owner record and the restart record as they were; the link health no longer offers pairing and the link settings document
+  # is read only (0c2388259 [전달 ②]). Reading with the token, the second owner and revoking are asserted as they were.
+  # KOVA: 등록하는 길만 바뀜(링크 → 기기 쪽 등록) · 링크 등록·확인·재시작 403·기록 그대로 · 뒤 단언 그대로.
   from openpilot.kovapilot.gateway import owner_registry
 
   monkeypatch.setattr(owner_registry, "DEVICE_PACKAGES", tmp_path / "python")
@@ -182,30 +191,36 @@ def test_paired_phone_gets_owner_actions_over_wifi(tmp_path, monkeypatch, capsys
         status, body = await health()
         assert status == 200
         assert body["authentication"] == "localNetwork"
-        assert (body["owner"], body["ownerRegistered"], body["ownerPairing"]) == (False, False, True)
+        assert (body["owner"], body["ownerRegistered"], body["ownerPairing"]) == (False, False, False)
         async with client.post("/v1/device/restart") as response:
           assert response.status == 403
 
         offroad[0] = False
         async with client.post("/v1/owner/pair") as response:
-          assert response.status == 409
+          assert (response.status, await response.json()) == (403, REFUSED)
+        with pytest.raises(PairingBlocked):
+          pairing.start()
         offroad[0] = True
         async with client.post("/v1/owner/pair", headers={"Origin": "https://example.test"}) as response:
           assert response.status == 403
         async with client.post("/v1/owner/pair") as response:
-          assert response.status == 200
-          assert await response.json() == {"expiresIn": CODE_SECONDS}
-          assert response.headers["Cache-Control"] == "no-store"
+          assert (response.status, await response.json()) == (403, REFUSED)
+          assert "Cache-Control" not in response.headers
+        assert shown == [] and not access.owner_file.exists()
+        assert pairing.start() == CODE_SECONDS
         assert shown == ["654321"]
         for bad in ({}, {"code": 654321}, {"code": "65432"}, {"code": "654321", "extra": 1}):
           async with client.post("/v1/owner/confirm", json=bad) as response:
-            assert response.status == 400
+            assert (response.status, await response.json()) == (403, REFUSED)
         async with client.post("/v1/owner/confirm", json={"code": "111111"}) as response:
-          assert response.status == 403
-          assert (await response.json())["error"]["remainingAttempts"] == MAX_ATTEMPTS - 1
+          assert (response.status, await response.json()) == (403, REFUSED)
+        with pytest.raises(PairingCodeInvalid) as wrong:
+          pairing.confirm("111111")
+        assert wrong.value.remaining == MAX_ATTEMPTS - 1
         async with client.post("/v1/owner/confirm", json={"code": "654321"}) as response:
-          assert response.status == 200
-          token = (await response.json())["token"]
+          assert (response.status, await response.json()) == (403, REFUSED)
+        assert not access.owner_file.exists()
+        token = pairing.confirm("654321")
         assert shown[-1] is None
         owner = {"Authorization": f"Bearer {token}"}
 
@@ -219,13 +234,13 @@ def test_paired_phone_gets_owner_actions_over_wifi(tmp_path, monkeypatch, capsys
 
         async with client.get("/v1/kova-params", headers=owner) as response:
           settings = {s["key"]: s for s in (await response.json())["settings"]}
-          assert settings[CRUISE_SYNC_KEY]["access"] == "readWrite"
+          assert settings[CRUISE_SYNC_KEY]["access"] == "readOnly"
         async with client.post("/v1/device/restart") as response:
           assert response.status == 403
         assert not reboots
         async with client.post("/v1/device/restart", headers=owner) as response:
-          assert response.status == 202
-        assert reboots == [True]
+          assert (response.status, await response.json()) == (403, REFUSED)
+        assert reboots == []
 
         # Record the first phone before enrolling a second independent owner.
         owner_registry.main(["list"])
@@ -233,11 +248,14 @@ def test_paired_phone_gets_owner_actions_over_wifi(tmp_path, monkeypatch, capsys
         first_id = first_row.split("\t", 1)[0]
         await asyncio.sleep(3.1)
         pairing.new_code = lambda: "222222"
+        before = access.owner_file.read_bytes()
         async with client.post("/v1/owner/pair") as response:
-          assert response.status == 200
+          assert (response.status, await response.json()) == (403, REFUSED)
+        assert pairing.start() == CODE_SECONDS
         async with client.post("/v1/owner/confirm", json={"code": "222222"}) as response:
-          assert response.status == 200
-          new_token = (await response.json())["token"]
+          assert (response.status, await response.json()) == (403, REFUSED)
+        assert access.owner_file.read_bytes() == before
+        new_token = pairing.confirm("222222")
         assert new_token != token
         second_owner = {"Authorization": f"Bearer {new_token}"}
         for headers in (owner, second_owner):

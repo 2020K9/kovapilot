@@ -14,15 +14,24 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from openpilot.kovapilot.config.kova_params import KovaParamsStore
 from openpilot.kovapilot.gateway import lan, owner_registry
-from openpilot.kovapilot.gateway.app import create_app
+from openpilot.kovapilot.gateway.app import LINK_READ_ONLY_MESSAGE, create_app
 from openpilot.kovapilot.gateway.device_restart import DeviceRestart
-from openpilot.kovapilot.gateway.owner_pairing import OwnerPairing, PairingExpired
+from openpilot.kovapilot.gateway.owner_pairing import CODE_SECONDS, OwnerPairing, PairingCodeInvalid, PairingExpired
 from openpilot.kovapilot.gateway.runtime import prepare_tls_identity
 from openpilot.kovapilot.gateway.tailscale import READ_TOKEN_CONTEXT, Tailscale
 from openpilot.kovapilot.tests.test_gateway_app import MemoryBackend
 
+REFUSED = {"error": {"code": "link_read_only", "message": LINK_READ_ONLY_MESSAGE}}
+
 
 def test_upgrade_pair_restart_revoke(tmp_path, monkeypatch, capsys):
+  # KOVA kova_kovaweb_1216_webfix [시험 다시 쓰기 A · T1] (부모 12/17 01:37 T1 = A · janpoo 12/16 18:44:28 'kovaweb A'): the link no
+  # longer registers owners nor restarts (0c2388259 [전달 ②]) - every such link request below gets 403 link_read_only at the same
+  # place and leaves the owner record and the restart record as they were. The second owner and the rotated token come from the
+  # device-side registration kovaweb uses (OwnerPairing start/confirm, as test_concurrent_confirm_and_atomic_failure), with the
+  # checks the link answers made (a wrong code, a used code). Names, revoking, rotating, the VPN read tokens and the telemetry are
+  # asserted as they were; who is an owner is asserted on the gateway's LanAccess where a link restart (202/401) showed it.
+  # KOVA: 등록하는 길만 바뀜(링크 → 기기 쪽 등록) · 링크 등록·확인·재시작 403·기록 그대로 · 뒤 단언 그대로.
   identity = prepare_tls_identity(tmp_path / "identity")
   record = identity / lan.OWNER_FILE
   monkeypatch.setattr(owner_registry, "DEVICE_PACKAGES", tmp_path / "python")
@@ -37,9 +46,16 @@ def test_upgrade_pair_restart_revoke(tmp_path, monkeypatch, capsys):
   def headers(t):
     return {"Authorization": "Bearer " + t}
 
+  def owner(access, t):
+    return access.is_owner(["Bearer " + t])
+
   def listed():
     owner_registry.main(["list"])
     return {row.split("\t")[0] for row in capsys.readouterr().out.splitlines()}
+
+  async def refused(request):
+    response = await request
+    return response.status == 403 and await response.json() == REFUSED
 
   @asynccontextmanager
   async def gateway():
@@ -53,32 +69,40 @@ def test_upgrade_pair_restart_revoke(tmp_path, monkeypatch, capsys):
     try:
       await web.TCPSite(runner, "127.0.0.1", 0, ssl_context=context).start()
       async with ClientSession(f"https://127.0.0.1:{runner.addresses[0][1]}", connector=TCPConnector(ssl=False)) as client:
-        yield client, access
+        yield client, access, pairing
     finally:
       await runner.cleanup()
 
   async def check():
     nonlocal a
-    async with gateway() as (client, _):
+    async with gateway() as (client, access, pairing):
       assert listed() == {"legacy"}
-      assert (await client.post("/v1/device/restart", headers=headers(a))).status == 202
-      assert (await client.post("/v1/owner/pair")).status == 200
+      assert await refused(client.post("/v1/device/restart", headers=headers(a)))
+      assert owner(access, a)
+      assert await refused(client.post("/v1/owner/pair"))
+      assert shown == [] and record.read_bytes() == original
+      assert pairing.start() == CODE_SECONDS
       wrong = f"{(int(shown[-1]) + 1) % 1000000:06d}"
-      assert (await client.post("/v1/owner/confirm", json={"code": wrong})).status == 403
+      assert await refused(client.post("/v1/owner/confirm", json={"code": wrong}))
+      with pytest.raises(PairingCodeInvalid):
+        pairing.confirm(wrong)
       assert record.read_bytes() == original
       pin = shown[-1]
-      response = await client.post("/v1/owner/confirm", json={"code": pin})
-      assert response.status == 200
-      b = (await response.json())["token"]
+      assert await refused(client.post("/v1/owner/confirm", json={"code": pin}))
+      assert record.read_bytes() == original
+      b = pairing.confirm(pin)
       assert a != b
-      assert (await client.post("/v1/owner/confirm", json={"code": pin})).status == 410
+      assert await refused(client.post("/v1/owner/confirm", json={"code": pin}))
+      with pytest.raises(PairingExpired):
+        pairing.confirm(pin)
       bid, = listed() - {"legacy"}
       owner_registry.main(["label", bid, "B phone"])
       assert (a not in record.read_text()) and (b not in record.read_text())
       assert record.stat().st_mode & 0o777 == 0o600
-    async with gateway() as (client, access):
+    async with gateway() as (client, access, _):
       for t in (a, b):
-        assert (await client.post("/v1/device/restart", headers=headers(t))).status == 202
+        assert await refused(client.post("/v1/device/restart", headers=headers(t)))
+        assert owner(access, t)
       assert (await client.post("/v1/device/restart")).status == 403
       service = Tailscale(tmp_path / "vpn", access, lambda: True, dict, dict)
       service.current = {"state": "connected"}
@@ -90,25 +114,35 @@ def test_upgrade_pair_restart_revoke(tmp_path, monkeypatch, capsys):
           assert (await vpn.get("/snapshot", headers=auth)).status == 200
         assert await ws.receive_json() == {"ok": True}
         owner_registry.main(["revoke", bid])
-        assert (await client.post("/v1/device/restart", headers=headers(b))).status == 401
-        assert (await client.post("/v1/device/restart", headers=headers(a))).status == 202
+        assert await refused(client.post("/v1/device/restart", headers=headers(b)))
+        assert not owner(access, b)
+        assert await refused(client.post("/v1/device/restart", headers=headers(a)))
+        assert owner(access, a)
         assert (await vpn.get("/snapshot", headers=ro[0])).status == 200
         assert (await vpn.get("/snapshot", headers=ro[1])).status == 403
         assert (await asyncio.wait_for(ws.receive(), 2)).type == web.WSMsgType.CLOSE
-    async with gateway() as (client, _):
+    async with gateway() as (client, access, pairing):
       assert listed() == {"legacy"}
-      assert (await client.post("/v1/owner/pair", headers=headers(a))).status == 200
+      assert await refused(client.post("/v1/owner/pair", headers=headers(a)))
+      assert pairing.start() == CODE_SECONDS
+      before = record.read_bytes()
       rotated = await client.post("/v1/owner/confirm", headers=headers(a), json={"code": shown[-1]})
-      assert rotated.status == 200
-      assert (await client.post("/v1/device/restart", headers=headers(a))).status == 401
-      a = (await rotated.json())["token"]
+      assert rotated.status == 403 and await rotated.json() == REFUSED
+      assert record.read_bytes() == before
+      new = pairing.confirm(shown[-1], access.match_owner(["Bearer " + a]))
+      assert await refused(client.post("/v1/device/restart", headers=headers(a)))
+      assert not owner(access, a)
+      a = new
       assert listed() == {"legacy"}
-      assert (await client.post("/v1/device/restart", headers=headers(b))).status == 401
-      assert (await client.post("/v1/device/restart", headers=headers(a))).status == 202
+      assert await refused(client.post("/v1/device/restart", headers=headers(b)))
+      assert not owner(access, b)
+      assert await refused(client.post("/v1/device/restart", headers=headers(a)))
+      assert owner(access, a)
       owner_registry.main(["clear", "--all"])
-      assert (await client.post("/v1/device/restart", headers=headers(a))).status == 401
+      assert await refused(client.post("/v1/device/restart", headers=headers(a)))
+      assert not owner(access, a)
       assert listed() == set()
-    assert len(reboots) == 5
+    assert reboots == []
 
   asyncio.run(check())
 

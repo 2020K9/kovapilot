@@ -15,7 +15,7 @@ from pathlib import Path
 
 from aiohttp import web
 
-from openpilot.kovapilot.gateway.lan import LAN_ACCESS_KEY, TAILNET_PORT, LanAccess, connection_from_process
+from openpilot.kovapilot.gateway.lan import LAN_ACCESS_KEY, TAILNET_PORT, LanAccess, connection_from_process, connection_owner
 from openpilot.kovapilot.vpn_switch import NETWORK_CUT, RUNTIME_DIR, VPN_OFF
 
 
@@ -324,6 +324,28 @@ class Tailscale:
     if daemon is None or daemon.returncode is not None:
       return False
     return connection_from_process(daemon.pid, local, peer)
+
+  # KOVA kova_kovaweb_1216_webfix W2 (janpoo 12/17 01:03 'vpn 연결상태에서는 vpn ip로도 접속 되야해'): what kovaweb's VPN listener asks.
+  # from_daemon above stays as it was (the plain loopback API refuses when it cannot tell); these two say yes only when sure.
+  def tailscaled_only(self, local: tuple, peer: tuple) -> bool:
+    """True only when the running tailscaled holds the other end of this loopback connection; no daemon, an exited one or
+    an unknown answer (connection_owner None) is False."""
+    daemon = self.daemon
+    if daemon is None or daemon.returncode is not None:
+      return False
+    return connection_owner(daemon.pid, local, peer) is True
+
+  def tailnet_address(self) -> str | None:
+    """The comma's tailnet IPv4 while the VPN is connected - the host of the last `tailscale status --json` (_refresh, every
+    3 s in _run, the one GET /v1/vpn shows) - else None (off, starting, logged out, no daemon)."""
+    current = self.current
+    if current.get("state") != "connected":
+      return None
+    try:
+      address = ipaddress.IPv4Address(current.get("host"))
+    except (TypeError, ValueError):
+      return None
+    return str(address) if address in TAILNET_IPS else None
 
   def attach(self, app: web.Application) -> None:
     app[TAILSCALE_KEY] = self
