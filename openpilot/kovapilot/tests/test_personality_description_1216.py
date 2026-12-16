@@ -1,12 +1,16 @@
 """KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 글 1582663726828494930 '1. B 2. B 3. A' — RESULT5 8절 ② B '1.0 설정 설명 글을 우리 동작대로'):
-주행 성향 설명 글(콤마 four 설정 길게 누름 카드 · 콤마 3/3X 설정 글 · 3X 한국어)이 우리 네 칸 동작대로 — 표준·공격적 글은 1.0 그대로,
+주행 성향 설명 글(콤마 four 설정 길게 누름 카드 · 콤마 3/3X 설정 글 · 3X 한국어(7부에서 뺌 — 아래))이 우리 네 칸 동작대로 — 표준·공격적 글은 1.0 그대로,
 편안(1.0 '표준과 같은 간격, 더 부드러운 가속' → 표준보다 멀리, 더 부드러운 가속)과 넷째 칸(1.0 에 없음 — 가장 멀리, 가장 부드러운 가속)만.
 네 칸 이름은 그대로(콤마 four 'more relaxed' · 3X 'Relaxed+'·'더 편안한'). 글이 말하는 차례(가깝게 < 표준 < 멀리 < 가장 멀리 · 더 센 가속·
 제동 > 표준 > 부드러운 > 가장 부드러운)를 계획기 숫자(앞차 간격 초·빈 길 올림·크루즈 가속 상한·감속·출발 상한)로 잼 — 그 숫자가
 바뀌면(예: 1.0 간격 1.45초·AccelBoost 를 켜면) 이 시험이 글을 다시 보게 함. 콤마 four 카드는 한 줄 = 한 장(1.0 편안 줄은 두 장으로 갈렸음).
+7부 (janpoo 12/16 18:04:32 글 1582684846755418124 'A'): 6부가 app_ko.po 에 넣은 이 글의 한국어 줄은 뺌 — 1.0 처럼 이 글엔 한국어 줄이
+없고, 한국어를 고른 3X 화면에도 영어 새 글이 나옴(tr 은 msgstr 이 없으면 msgid 그대로). 그 화면 글의 글자가 한국어 화면 글꼴에 다 있는지 봄.
+영어 글(콤마 four·3X)은 6부 그대로.
 
 The driving personality description: comma four settings (long press cards), comma 3/3X settings and its Korean, by what our four
-levels do; the levels' order the text tells is checked on the planner's numbers.
+levels do; the levels' order the text tells is checked on the planner's numbers. Part 7: no Korean line for it (as comma 1.0), so
+the Korean screen shows the English text — its letters are checked on the Korean UI font.
 """
 import ast
 import pathlib
@@ -19,7 +23,7 @@ from openpilot.kovapilot.tests.test_clock_view import app  # noqa: F401 (the fix
 from openpilot.kovapilot.tests.test_section_fix_1214 import headless
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_T_FOLLOW
 from openpilot.selfdrive.ui.layouts.settings import toggles
-from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations
+from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR, load_translations, multilang, tr
 
 P = log.LongitudinalPersonality
 LEVELS = (P.aggressive, P.standard, P.relaxed, P.moreRelaxed)
@@ -34,15 +38,14 @@ LINES = ["Standard is recommended.", "Aggressive follows closer, with firmer gas
          "Relaxed follows farther back than Standard, with gentler acceleration.",
          "More relaxed follows farthest back, with the gentlest acceleration.",
          "Use the steering wheel distance button on supported cars."]
-# comma 3/3X (layouts/settings/toggles.py) and its Korean (translations/app_ko.po; comma 1.0 has no Korean for it)
+# comma 3/3X (layouts/settings/toggles.py). Its Korean: none, as comma 1.0 — part 7 (janpoo 12/16 18:04:32 'A') took out the Korean line
+# part 6 had put in translations/app_ko.po, so the Korean screen shows this English text (tr gives the msgid when there is no msgstr).
 EN = ("Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows farther back than Standard, " +
       "with gentler acceleration. Relaxed+ (cars with four distance steps) follows farthest back, with the gentlest acceleration. " +
       "On supported cars, you can cycle through these personalities with your steering wheel distance button.")
-KO = ("표준을 사용하세요. 공격적은 차간 거리를 더 가까이 두고 가속과 제동이 더 확실합니다. 편안한은 표준보다 차간 거리를 더 두고 " +
-      "가속이 더 완만합니다. 더 편안한(차간 거리 설정 4개 차량)은 차간 거리를 최대로 두고 가속이 가장 완만합니다. " +
-      "지원되는 차량에서는 스티어링의 차간 거리 스위치로 주행 성향을 변경할 수 있습니다.")
-# the UI's Korean font is a subset (selfdrive/assets/fonts/NotoSansCJKkr-Regular.otf, 272 Hangul syllables): the text uses only those
-# (no 권·앞·따·멀·떨·럽·휠·튼… — they draw as '?').
+# the UI's Korean font is a subset (selfdrive/assets/fonts/NotoSansCJKkr-Regular.otf, 272 Hangul syllables) and with Korean on, every
+# text is drawn with it (system/ui/lib/application.py font_fallback): the text the Korean screen shows for this uses only letters it has
+# (a letter it lacks, like 권·앞·따·멀·떨·럽·휠·튼…, draws as '?').
 KO_FONT = UI.parents[0] / "assets/fonts/NotoSansCJKkr-Regular.otf"
 
 
@@ -70,19 +73,25 @@ def test_comma_four_lines_relaxed_and_the_fourth_by_our_levels():
   assert kept == [COMMA_10_LINES[0], COMMA_10_LINES[1], COMMA_10_LINES[3]]  # standard, aggressive and the button line as comma 1.0
 
 
-def test_comma_3x_text_and_its_korean():
+def test_comma_3x_text_and_its_korean(monkeypatch):
   assert toggles.DESCRIPTIONS["LongitudinalPersonality"] == EN
   translations, _ = load_translations(TRANSLATIONS_DIR.joinpath("app_ko.po"))
-  assert translations[EN] == KO
+  # part 7 (janpoo 12/16 18:04 'A'): no Korean line for it, as comma 1.0 -> the real tr on app_ko.po gives the English text
+  assert EN not in translations
+  monkeypatch.setattr(multilang, "_translations", translations)
+  assert tr(toggles.DESCRIPTIONS["LongitudinalPersonality"]) == EN
   assert f'msgid "{EN}"\nmsgstr ""' in TRANSLATIONS_DIR.joinpath("app.pot").read_text()
   assert {translations[name] for name in ("Aggressive", "Standard", "Relaxed", "Relaxed+")} == {"공격적", "표준", "편안한", "더 편안한"}
-  assert all(name in KO for name in ("공격적", "표준", "편안한", "더 편안한"))  # the Korean text names the levels as the buttons
 
 
 def test_the_korean_text_has_only_letters_of_the_ui_font():
+  # the text the 3X Korean screen shows for it: since part 7 (no Korean line) the English text, drawn with this font as well;
+  # a Korean line put back would be checked the same way
   from fontTools.ttLib import TTFont
   cmap = TTFont(KO_FONT).getBestCmap()
-  assert [ch for ch in KO if not ch.isspace() and ord(ch) not in cmap] == []
+  translations, _ = load_translations(TRANSLATIONS_DIR.joinpath("app_ko.po"))
+  shown = translations.get(EN, EN) or EN  # Multilang.tr
+  assert [ch for ch in shown if not ch.isspace() and ord(ch) not in cmap] == []
 
 
 def test_what_the_text_says_is_what_the_levels_do():
