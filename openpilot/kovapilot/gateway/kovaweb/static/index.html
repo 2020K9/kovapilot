@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>kovaweb</title>
+<link rel="stylesheet" href="/static/kovaweb.css">
+<script src="/static/kovaweb.js" defer></script>
+</head>
+<body>
+<header class="kw-top">
+  <span class="kw-dot" id="kw-dot"></span>
+  <h1>kovaweb</h1>
+  <span class="kw-small kw-muted" id="kw-drive"></span>
+</header>
+<main>
+  <div id="kw-message" class="kw-state kw-hidden" role="status"></div>
+  <section id="kw-login" class="kw-hidden">
+    <div class="kw-card">
+      <h2>콤마 설정 웹</h2>
+      <p class="kw-muted">소유자 등록·기기 설정·VPN·연구실 키·Git·재시작은 여기서 바꿉니다. KovaLink 는 보기만 합니다.</p>
+      <p class="kw-muted kw-small">콤마와 같은 Wi-Fi 에서만 열립니다(VPN 이 꺼져 있어도 됩니다).</p>
+    </div>
+    <div class="kw-card">
+      <h2>콤마 화면 코드로 로그인</h2>
+      <p class="kw-muted" id="kw-pair-help">버튼을 누르면 콤마 화면에 여섯 자리 코드가 2분 동안 나옵니다.</p>
+      <p><button class="kw-primary" id="kw-pair-start">콤마 화면에 코드 띄우기</button></p>
+      <div id="kw-pair-entry" class="kw-hidden">
+        <p><input class="kw-code" id="kw-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="코드 여섯 자리"></p>
+        <p><button class="kw-primary" id="kw-pair-add">이 휴대폰 등록</button></p>
+        <p class="kw-muted kw-small">휴대폰을 잃어버렸을 때만: 등록된 KovaLink·웹 로그인을 모두 지우고 이 휴대폰만 남깁니다.</p>
+        <p><button class="kw-danger" id="kw-pair-recover">분실 복구: 모두 지우고 새로 등록</button></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="kw-settings" class="kw-hidden" data-part="settings">
+    <div class="kw-card">
+      <h2>기기 설정</h2>
+      <p class="kw-muted kw-small"><span class="kw-badge">즉시</span> 저장하면 바로 적용 · <span class="kw-badge reboot">재부팅 후</span> 다음 재부팅 때 한 번에 적용(그때까지 예약). 주행 중에도 저장됩니다. 저장은 재시작하지 않습니다.</p>
+    </div>
+    <div id="kw-settings-list"></div>
+  </section>
+
+  <section id="kw-git" class="kw-hidden" data-part="git">
+    <div class="kw-card">
+      <h2>kovapilot 판(Git)</h2>
+      <p id="kw-git-current" class="kw-mono"></p>
+      <p class="kw-muted kw-small">새 판은 지금 도는 폴더 밖에 준비하고, 다 받고 확인된 뒤에만 다음 재부팅 때 바뀝니다. 주행 중에도 준비할 수 있고 지금 판·프로세스는 그대로입니다. 새 판이 켜지지 않으면 직전 판으로 돌아갑니다.</p>
+    </div>
+    <div class="kw-card">
+      <h2>준비 상태</h2>
+      <div id="kw-git-stage" class="kw-state waiting">없음</div>
+      <p><button id="kw-git-cancel" class="kw-danger kw-hidden">준비한 판 취소</button></p>
+    </div>
+    <div class="kw-card">
+      <h2>판 고르기</h2>
+      <p><select id="kw-git-branch" aria-label="가지"></select></p>
+      <p><input type="text" id="kw-git-commit" placeholder="커밋 40자리(비우면 가지 끝)" aria-label="커밋"></p>
+      <p><button class="kw-primary" id="kw-git-prepare">이 판 준비(다음 재부팅 때 적용)</button> <button id="kw-git-refresh">가지 다시 읽기</button></p>
+    </div>
+  </section>
+
+  <section id="kw-network" class="kw-hidden" data-part="network">
+    <div class="kw-card">
+      <h2>Wi-Fi</h2>
+      <p id="kw-wifi" class="kw-mono"></p>
+      <p class="kw-muted kw-small">Wi-Fi 연결 바꾸기는 콤마 화면에서 합니다.</p>
+    </div>
+    <div class="kw-card">
+      <h2>VPN(Tailscale)</h2>
+      <div id="kw-vpn" class="kw-state waiting"></div>
+      <p id="kw-vpn-login" class="kw-hidden"><a id="kw-vpn-url" rel="noreferrer noopener" target="_blank">로그인 열기</a></p>
+      <p><button class="kw-primary" id="kw-vpn-connect">연결</button> <button id="kw-vpn-stop">끄기</button> <button class="kw-danger" id="kw-vpn-disconnect">등록 지우기</button></p>
+      <p class="kw-muted kw-small">VPN 이 끊겨도 같은 Wi-Fi 에서 이 웹으로 다시 켜거나 다시 등록할 수 있습니다.</p>
+    </div>
+    <div class="kw-card">
+      <h2>연구실 접속 키(SSH)</h2>
+      <div id="kw-lab" class="kw-state waiting"></div>
+      <p><button class="kw-primary" id="kw-lab-install">kovapilot 연구실 키 넣기</button></p>
+    </div>
+  </section>
+
+  <section id="kw-device" class="kw-hidden" data-part="device">
+    <div class="kw-card">
+      <h2>재시작</h2>
+      <p class="kw-muted">콤마의 재시작 버튼과 같습니다. 주행 중이면 조향·가감속이 곧바로 끝납니다.</p>
+      <p><button class="kw-danger" id="kw-restart">재시작</button></p>
+    </div>
+    <div class="kw-card">
+      <h2>로그아웃</h2>
+      <p><button id="kw-logout">이 브라우저 로그아웃</button></p>
+    </div>
+  </section>
+</main>
+<nav class="kw-nav kw-hidden" id="kw-nav">
+  <button data-tab="settings">설정</button>
+  <button data-tab="git">Git</button>
+  <button data-tab="network">네트워크</button>
+  <button data-tab="device">기기</button>
+</nav>
+</body>
+</html>

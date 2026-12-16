@@ -168,6 +168,14 @@ def main() -> None:
   if lan is None:
     web.run_app(app, host=LOOPBACK_HOST, port=args.port, access_log=None)
   else:
+    # KOVA kova_kovaweb_1216 (janpoo 12/16 09:01): kovaweb, the comma settings web page (gateway/kovaweb/), its own TLS port on
+    # the Wi-Fi address; the parts are added below. KOVA: kovaweb — 기기 바꾸기는 이 웹에서.
+    from openpilot.kovapilot.gateway.kovaweb.app import WEB_PORT, create_web_app, session_file
+    from openpilot.kovapilot.gateway.kovaweb.sessions import WebSessions
+    web_sessions = WebSessions(session_file(lan[0].owner_file.parent if lan[0].owner_file is not None else None))
+    web_parts: list = []
+    web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
+                             device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None
     if not PC:
       try:
@@ -180,6 +188,7 @@ def main() -> None:
         )
     asyncio.run(serve_lan(
       app, args.port, lan[1], lambda: cloudlog.warning("KovaLink Gateway Wi-Fi bind failed"), advertise=advertise,
+      web_app=web_app, web_port=WEB_PORT,
     ))
 
 

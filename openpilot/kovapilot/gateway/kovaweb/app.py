@@ -1,0 +1,188 @@
+"""kovaweb server (kova_kovaweb_1216): its own TLS listener on the comma's Wi-Fi IPv4 (WEB_PORT), apart from the KovaLink API.
+
+The KovaLink API (gateway/app.py local_client) refuses any request with an Origin header, so a browser cannot use it; this
+app is for the browser and has its own rules (web_guard):
+- TLS on the comma's private Wi-Fi address only, a peer of the same private network (lan.LanAccess.accepts_peer), the Host
+  header that address (no other name: DNS rebinding);
+- a request that carries an Authorization header (a KovaLink bearer token, valid or not) is refused: the KovaLink owner token
+  never changes anything here;
+- every change (any method but GET/HEAD) needs Origin = this page's own origin (and Sec-Fetch-Site same-origin when sent) and
+  a JSON body; after login also the session cookie (HttpOnly, SameSite=Strict, Secure, expiring) and the CSRF header
+  X-Kovaweb-Csrf (derived from the cookie, read by the page through GET /api/session).
+The parts (owner registration, settings, Git, network, restart) add their routes with attach(); none of them asks for a
+vehicle state (janpoo 12/16 09:06 '모든 변경은 주행중에도 가능') except the code on the comma screen (D1).
+KOVA: 웹 = 따로 듣는 곳·세션·같은 출처·CSRF, 링크 토큰은 웹에서 안 통함.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from pathlib import Path
+
+from aiohttp import web
+
+from openpilot.kovapilot.gateway.kovaweb import STATIC_DIR
+from openpilot.kovapilot.gateway.kovaweb.sessions import COOKIE, SESSION_SECONDS, WebSessions, csrf_token
+
+WEB_PORT = 8085
+MAX_REQUEST_BYTES = 64 * 1024
+CSRF_HEADER = "X-Kovaweb-Csrf"
+STATIC_FILES = {"kovaweb.css": "text/css", "kovaweb.js": "text/javascript", "kova_design_tokens.json": "application/json"}
+SECURITY_HEADERS = {
+  "Content-Security-Policy": "; ".join(("default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",
+                                       "connect-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'")),
+  "X-Frame-Options": "DENY",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Resource-Policy": "same-origin",
+}
+
+ACCESS_KEY = web.AppKey("kovaweb_access", object)
+SESSIONS_KEY = web.AppKey("kovaweb_sessions", WebSessions)
+PARTS_KEY = web.AppKey("kovaweb_parts", list)
+DEVICE_KEY = web.AppKey("kovaweb_device", Callable)
+SESSION = web.RequestKey("kovaweb_session", object)
+PUBLIC = "kovaweb_public"
+
+
+def public(handler):
+  """A route that works before login (the page, the session state and the comma-screen code)."""
+  setattr(handler, PUBLIC, True)
+  return handler
+
+
+def error(status: int, code: str, message: str, **extra) -> web.Response:
+  return web.json_response({"error": {"code": code, "message": message, **extra}}, status=status,
+                           headers={"Cache-Control": "no-store"})
+
+
+def answer(body, status: int = 200) -> web.Response:
+  return web.json_response(body, status=status, headers={"Cache-Control": "no-store"})
+
+
+async def read_json(request: web.Request) -> dict:
+  try:
+    body = await request.json()
+  except (ValueError, TypeError) as exc:
+    raise web.HTTPBadRequest(text=json.dumps({"error": {"code": "invalid_json", "message": "send a JSON object"}}),
+                             content_type="application/json") from exc
+  if not isinstance(body, dict):
+    raise web.HTTPBadRequest(text=json.dumps({"error": {"code": "invalid_json", "message": "send a JSON object"}}),
+                             content_type="application/json")
+  return body
+
+
+def session_secret(request: web.Request) -> str | None:
+  return request.get(SESSION)
+
+
+def _secure_headers(response: web.StreamResponse) -> None:
+  for key, value in SECURITY_HEADERS.items():
+    response.headers.setdefault(key, value)
+
+
+@web.middleware
+async def web_guard(request: web.Request, handler):
+  access = request.app[ACCESS_KEY]
+  local = request.transport.get_extra_info("sockname") if request.transport else None
+  if not request.secure:
+    return error(403, "tls_required", "open kovaweb with https")
+  if access is None or not local or not access.accepts_peer(local[0], request.remote or ""):
+    return error(403, "same_wifi_required", "open kovaweb from a phone on the comma's Wi-Fi")
+  if request.host not in (local[0], f"{local[0]}:{local[1]}"):
+    return error(403, "host_mismatch", "use the comma's Wi-Fi IPv4 address")
+  if "Authorization" in request.headers:
+    return error(403, "link_token_not_accepted", "kovaweb does not take KovaLink tokens; log in with the code on the comma")
+  change = request.method not in ("GET", "HEAD")
+  if change:
+    if request.headers.get("Origin") != f"https://{request.host}":
+      return error(403, "same_origin_required", "changes come from this page only")
+    if request.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
+      return error(403, "same_origin_required", "changes come from this page only")
+    if request.content_type != "application/json":
+      return error(415, "json_required", "send a JSON object")
+  sessions = request.app[SESSIONS_KEY]
+  secret = request.cookies.get(COOKIE)
+  ident = await asyncio.to_thread(sessions.lookup, secret) if secret else None
+  request[SESSION] = secret if ident is not None else None
+  route_handler = getattr(request.match_info, "handler", None)
+  if not getattr(route_handler, PUBLIC, False):
+    if ident is None:
+      return error(401, "login_required", "log in with the code shown on the comma")
+    if change and not sessions.check_csrf(secret, request.headers.get(CSRF_HEADER)):
+      return error(403, "csrf_required", "reload the page")
+  try:
+    response = await handler(request)
+  except web.HTTPException as exc:
+    _secure_headers(exc)
+    raise
+  _secure_headers(response)
+  return response
+
+
+@public
+async def index(request: web.Request) -> web.StreamResponse:
+  body = await asyncio.to_thread((STATIC_DIR / "index.html").read_bytes)
+  return web.Response(body=body, content_type="text/html", charset="utf-8", headers={"Cache-Control": "no-store"})
+
+
+@public
+async def static_file(request: web.Request) -> web.StreamResponse:
+  name = request.match_info["name"]
+  if name not in STATIC_FILES:
+    raise web.HTTPNotFound()
+  body = await asyncio.to_thread((STATIC_DIR / name).read_bytes)
+  return web.Response(body=body, content_type=STATIC_FILES[name], charset="utf-8", headers={"Cache-Control": "no-store"})
+
+
+@public
+async def session_state(request: web.Request) -> web.Response:
+  secret = session_secret(request)
+  device = request.app.get(DEVICE_KEY)
+  body = {
+    "loggedIn": secret is not None,
+    "parts": [name for name, _ in request.app[PARTS_KEY]],
+    "device": device() if device is not None else None,
+  }
+  if secret is not None:
+    body["csrf"] = csrf_token(secret)
+  for _, describe in request.app[PARTS_KEY]:
+    if describe is not None:
+      body.update(describe(request))
+  return answer(body)
+
+
+async def logout(request: web.Request) -> web.Response:
+  secret = session_secret(request)
+  await asyncio.to_thread(request.app[SESSIONS_KEY].revoke, secret)
+  response = answer({"loggedIn": False})
+  response.del_cookie(COOKIE, path="/")
+  return response
+
+
+def login(response: web.Response, secret: str) -> web.Response:
+  response.set_cookie(COOKIE, secret, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="Strict")
+  return response
+
+
+def create_web_app(access, sessions: WebSessions, *, device: Callable[[], dict] | None = None,
+                   parts: list[Callable[[web.Application], tuple[str, Callable | None]]] = ()) -> web.Application:
+  """access: the gateway's LanAccess (its Wi-Fi address and the same-network rule); parts: attach(app) -> (name, describe)."""
+  app = web.Application(client_max_size=MAX_REQUEST_BYTES, middlewares=[web_guard])
+  app[ACCESS_KEY] = access
+  app[SESSIONS_KEY] = sessions
+  if device is not None:
+    app[DEVICE_KEY] = device
+  app.router.add_get("/", index)
+  app.router.add_get("/static/{name}", static_file)
+  app.router.add_get("/api/session", session_state)
+  app.router.add_post("/api/logout", logout)
+  app[PARTS_KEY] = [attach(app) for attach in parts]
+  return app
+
+
+def session_file(identity: Path | None) -> Path | None:
+  from openpilot.kovapilot.gateway.kovaweb.sessions import SESSIONS_FILE
+  return identity / SESSIONS_FILE if identity is not None else None

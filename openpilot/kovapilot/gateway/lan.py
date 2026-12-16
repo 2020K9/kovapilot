@@ -205,20 +205,39 @@ async def stop_advertisement(task):
     await asyncio.gather(task, return_exceptions=True)
 
 
-async def serve_lan(app, port, context, on_bind_error, *, advertise=None):
+async def _start_sock_site(runner, address, port, context):
+  sock = wifi_socket(address, port)
+  candidate = web.SockSite(runner, sock, ssl_context=context)
+  try:
+    await candidate.start()
+  except BaseException:
+    await candidate.stop()
+    sock.close()
+    raise
+  return candidate
+
+
+async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_app=None, web_port=None):
+  # KOVA kova_kovaweb_1216 (janpoo 12/16 09:01): web_app = kovaweb, the comma settings web page, on its own TLS port of the same
+  # Wi-Fi address (never on loopback, so a tailnet peer cannot reach it through tailscaled); it follows the address like the
+  # KovaLink listener. KOVA: kovaweb 은 같은 Wi-Fi 주소의 따로 된 포트(루프백 0).
   access = app[LAN_ACCESS_KEY]
   sockets = app[LAN_SOCKETS_KEY]
   runner = web.AppRunner(app, access_log=None, shutdown_timeout=3)
+  web_runner = web.AppRunner(web_app, access_log=None, shutdown_timeout=3) if web_app is not None and web_port else None
   stop = asyncio.Event()
   loop = asyncio.get_running_loop()
   for sig in (signal.SIGINT, signal.SIGTERM):
     loop.add_signal_handler(sig, stop.set)
 
   site = None
+  web_site = None
   advertisement = None
   last_error_address = None
   try:
     await runner.setup()
+    if web_runner is not None:
+      await web_runner.setup()
     await web.TCPSite(runner, "127.0.0.1", port).start()
     if (tailnet := app.get(TAILNET_KEY)) is not None:
       try:
@@ -234,18 +253,13 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None):
         if site is not None:
           await site.stop()
           site = None
+        if web_site is not None:
+          await web_site.stop()
+          web_site = None
         await asyncio.gather(*(ws.close(code=1001) for ws in tuple(sockets) if ws.prepared), return_exceptions=True)
         if address is not None:
           try:
-            sock = wifi_socket(address, port)
-            candidate = web.SockSite(runner, sock, ssl_context=context)
-            try:
-              await candidate.start()
-            except BaseException:
-              await candidate.stop()
-              sock.close()
-              raise
-            site = candidate
+            site = await _start_sock_site(runner, address, port, context)
             access.address = address
             last_error_address = None
             if advertise is not None:
@@ -254,6 +268,11 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None):
             if address != last_error_address:
               on_bind_error()
               last_error_address = address
+          if site is not None and web_runner is not None:
+            try:
+              web_site = await _start_sock_site(web_runner, address, web_port, context)
+            except (OSError, AttributeError):
+              on_bind_error()
       try:
         await asyncio.wait_for(stop.wait(), timeout=2)
       except TimeoutError:
@@ -261,6 +280,8 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None):
   finally:
     access.address = None
     await stop_advertisement(advertisement)
+    if web_runner is not None:
+      await web_runner.cleanup()
     await runner.cleanup()
     for sig in (signal.SIGINT, signal.SIGTERM):
       loop.remove_signal_handler(sig)

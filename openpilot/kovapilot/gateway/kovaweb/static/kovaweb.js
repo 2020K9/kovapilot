@@ -1,0 +1,336 @@
+// kovaweb (kova_kovaweb_1216): the comma's settings page. Plain script, no build step; text goes in with textContent only.
+"use strict";
+
+const kw = { session: null, tab: "settings", settings: null, git: null };
+const $ = (id) => document.getElementById(id);
+
+function show(el, on) { el.classList.toggle("kw-hidden", !on); }
+
+function message(text, kind) {
+  const box = $("kw-message");
+  box.textContent = text || "";
+  box.className = "kw-state " + (kind || "waiting");
+  show(box, Boolean(text));
+}
+
+async function api(path, body) {
+  const options = { credentials: "same-origin", headers: {} };
+  if (body !== undefined) {
+    options.method = "POST";
+    options.headers["Content-Type"] = "application/json";
+    if (kw.session && kw.session.csrf) options.headers["X-Kovaweb-Csrf"] = kw.session.csrf;
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(path, options);
+  let data = null;
+  try { data = await response.json(); } catch (e) { data = null; }
+  if (!response.ok) {
+    const err = new Error((data && data.error && data.error.message) || ("HTTP " + response.status));
+    err.status = response.status;
+    err.code = data && data.error && data.error.code;
+    err.data = data;
+    throw err;
+  }
+  return data;
+}
+
+function title(obj) {
+  if (!obj) return "";
+  return obj.ko || obj["ko-KR"] || obj.en || Object.values(obj)[0] || "";
+}
+
+function optionText(setting, value) {
+  const titles = setting.optionTitles || {};
+  const t = titles[String(value)];
+  if (t) return title(t);
+  if (setting.type === "enum" && setting.control === "switch") return value === 1 ? "켬" : "끔";
+  return String(value);
+}
+
+// ---- login (owner registration) ----
+async function pairStart() {
+  try {
+    const r = await api("/api/pair/start", {});
+    show($("kw-pair-entry"), true);
+    message("콤마 화면의 코드를 " + Math.round(r.expiresIn / 60) + "분 안에 넣어 주세요.", "waiting");
+    $("kw-code").focus();
+  } catch (e) {
+    if (e.code === "owner_pairing_not_stopped") message("코드는 멈췄을 때(P 또는 D+브레이크)나 시동을 끈 때만 콤마 화면에 나옵니다.", "warning");
+    else message(e.message, "error");
+  }
+}
+
+async function pairConfirm(mode) {
+  const code = $("kw-code").value.trim();
+  if (!/^[0-9]{6}$/.test(code)) { message("여섯 자리 숫자를 넣어 주세요.", "warning"); return; }
+  if (mode === "recover" && !window.confirm("등록된 KovaLink 와 다른 브라우저 로그인을 모두 지우고 이 휴대폰만 남깁니다. 계속할까요?")) return;
+  try {
+    await api("/api/pair/confirm", { code: code, mode: mode });
+    message(mode === "recover" ? "새로 등록했습니다. 예전 등록은 모두 지웠습니다." : "등록했습니다.", "success");
+    await refreshSession();
+  } catch (e) {
+    const left = e.data && e.data.error && e.data.error.remainingAttempts;
+    message(left !== undefined ? "코드가 틀렸습니다. 남은 횟수 " + left : e.message, "error");
+  }
+}
+
+// ---- settings ----
+function settingRow(setting, revision) {
+  const row = document.createElement("div");
+  row.className = "kw-row";
+  const text = document.createElement("div");
+  text.className = "kw-grow";
+  const name = document.createElement("div");
+  name.className = "kw-name";
+  name.textContent = title(setting.title);
+  const badges = document.createElement("div");
+  const timing = document.createElement("span");
+  timing.className = "kw-badge" + (setting.applyTiming === "reboot" ? " reboot" : "");
+  timing.textContent = setting.applyTiming === "reboot" ? "재부팅 후" : "즉시";
+  badges.appendChild(timing);
+  if (setting.reserved !== null && setting.reserved !== undefined) {
+    const reserved = document.createElement("span");
+    reserved.className = "kw-badge reserved";
+    reserved.textContent = " 예약: " + optionText(setting, setting.reserved) + " (재부팅 후)";
+    badges.appendChild(document.createTextNode(" "));
+    badges.appendChild(reserved);
+  }
+  const now = document.createElement("div");
+  now.className = "kw-small kw-muted";
+  now.textContent = "지금: " + optionText(setting, setting.current);
+  text.append(name, badges, now);
+  row.appendChild(text);
+  if (setting.access !== "readWrite") {
+    const ro = document.createElement("span");
+    ro.className = "kw-small kw-muted";
+    ro.textContent = setting.availability === "unsupported" ? "이 차 미지원" : "읽기만";
+    row.appendChild(ro);
+    return row;
+  }
+  const picked = setting.reserved !== null && setting.reserved !== undefined ? setting.reserved : setting.current;
+  let input;
+  if (setting.type === "enum") {
+    input = document.createElement("select");
+    for (const option of setting.options) {
+      const o = document.createElement("option");
+      o.value = String(option);
+      o.textContent = optionText(setting, option);
+      if (option === picked) o.selected = true;
+      input.appendChild(o);
+    }
+  } else {
+    input = document.createElement("input");
+    input.type = "number";
+    if (setting.minimum !== undefined) input.min = setting.minimum;
+    if (setting.maximum !== undefined) input.max = setting.maximum;
+    if (setting.step !== undefined) input.step = setting.step;
+    input.value = picked;
+  }
+  input.setAttribute("aria-label", title(setting.title));
+  input.addEventListener("change", async () => {
+    let value = input.value;
+    value = setting.type === "number" ? Number(value) : parseInt(value, 10);
+    await saveSetting(setting.key, value);
+  });
+  row.appendChild(input);
+  if (setting.reserved !== null && setting.reserved !== undefined) {
+    const cancel = document.createElement("button");
+    cancel.textContent = "예약 취소";
+    cancel.addEventListener("click", () => cancelSetting(setting.key));
+    row.appendChild(cancel);
+  }
+  return row;
+}
+
+function renderSettings(doc) {
+  kw.settings = doc;
+  const list = $("kw-settings-list");
+  list.replaceChildren();
+  const groups = new Map();
+  for (const group of doc.groups) groups.set(group.id, { group: group, items: [] });
+  for (const s of doc.settings) {
+    if (!groups.has(s.groupId)) groups.set(s.groupId, { group: { id: s.groupId, title: { ko: s.groupId } }, items: [] });
+    groups.get(s.groupId).items.push(s);
+  }
+  for (const { group, items } of groups.values()) {
+    if (!items.length) continue;
+    const card = document.createElement("div");
+    card.className = "kw-card";
+    const h = document.createElement("h2");
+    h.textContent = title(group.title);
+    card.appendChild(h);
+    for (const s of items) card.appendChild(settingRow(s, doc.revision));
+    list.appendChild(card);
+  }
+}
+
+async function loadSettings() { renderSettings(await api("/api/settings")); }
+
+async function saveSetting(key, value) {
+  try {
+    const doc = await api("/api/settings/save", { key: key, value: value, expectedRevision: kw.settings.revision });
+    renderSettings(doc.document);
+    message(doc.applied === "reboot" ? "예약했습니다. 다음 재부팅 때 적용됩니다." : "저장했습니다. 바로 적용됩니다.", "success");
+  } catch (e) {
+    if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
+    else message(e.message, "error");
+  }
+}
+
+async function cancelSetting(key) {
+  try {
+    const doc = await api("/api/settings/cancel", { key: key, expectedRevision: kw.settings.revision });
+    renderSettings(doc.document);
+    message("예약을 취소했습니다.", "success");
+  } catch (e) {
+    if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
+    else message(e.message, "error");
+  }
+}
+
+// ---- git ----
+const STAGE_TEXT = {
+  none: "준비한 판 없음", preparing: "준비 중(받는 중) — 지금 판 그대로", ready: "준비 끝 — 다음 재부팅 때 바뀜",
+  failed: "준비 실패 — 지금 판 그대로", cancelled: "취소함 — 지금 판 그대로", swapped: "바꿔 넣음 — 확인 중",
+  installed: "새 판으로 켜짐", rolledBack: "새 판이 안 켜져 직전 판으로 돌아감",
+};
+
+function renderGit(doc) {
+  kw.git = doc;
+  const cur = doc.current || {};
+  $("kw-git-current").textContent = "지금: " + (cur.branch || "(가지 없음)") + " " + (cur.commit || "").slice(0, 12);
+  const stage = doc.stage || { phase: "none" };
+  const box = $("kw-git-stage");
+  let text = STAGE_TEXT[stage.phase] || stage.phase;
+  if (stage.branch) text += " · " + stage.branch + " " + (stage.commit || "").slice(0, 12);
+  if (stage.reason) text += " · 까닭: " + stage.reason;
+  box.textContent = text;
+  box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
+    stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
+  show($("kw-git-cancel"), stage.phase === "ready" || stage.phase === "preparing");
+  const select = $("kw-git-branch");
+  const keep = select.value;
+  select.replaceChildren();
+  for (const b of doc.branches || []) {
+    const o = document.createElement("option");
+    o.value = b.name;
+    o.textContent = b.name + " " + b.commit.slice(0, 9);
+    if (b.name === (keep || cur.branch)) o.selected = true;
+    select.appendChild(o);
+  }
+}
+
+async function loadGit(refresh) { renderGit(await api("/api/git" + (refresh ? "?branches=1" : ""))); }
+
+async function gitPrepare() {
+  const branch = $("kw-git-branch").value;
+  const commit = $("kw-git-commit").value.trim() || null;
+  if (!branch) { message("가지를 골라 주세요.", "warning"); return; }
+  if (commit !== null && !/^[0-9a-f]{40}$/.test(commit)) { message("커밋은 40자리 소문자 16진수입니다.", "warning"); return; }
+  try {
+    renderGit(await api("/api/git/prepare", { branch: branch, commit: commit }));
+    message("준비를 시작했습니다. 지금 판은 그대로 돌고, 끝나면 다음 재부팅 때 바뀝니다.", "success");
+  } catch (e) { message(e.message, "error"); }
+}
+
+async function gitCancel() {
+  try { renderGit(await api("/api/git/cancel", {})); message("준비한 판을 취소했습니다.", "success"); }
+  catch (e) { message(e.message, "error"); }
+}
+
+// ---- network ----
+const VPN_TEXT = {
+  notInstalled: "설치 안 됨", installing: "설치 중", installFailed: "설치 실패", starting: "켜는 중", authorizing: "로그인 기다림",
+  approvalRequired: "관리 화면 승인 기다림", connected: "연결됨", stopped: "꺼짐", needsLogin: "등록 안 됨",
+  daemonUnavailable: "쓸 수 없음", gatewayUnavailable: "쓸 수 없음",
+};
+
+function renderNetwork(doc) {
+  $("kw-wifi").textContent = doc.wifi && doc.wifi.address ? "콤마 Wi-Fi 주소 " + doc.wifi.address : "Wi-Fi 주소 없음";
+  const vpn = doc.vpn || { state: "notInstalled" };
+  const box = $("kw-vpn");
+  box.textContent = (VPN_TEXT[vpn.state] || vpn.state) + (vpn.host ? " · " + vpn.host : "");
+  box.className = "kw-state " + (vpn.state === "connected" ? "success" : vpn.state === "installFailed" ? "error" : "waiting");
+  show($("kw-vpn-login"), Boolean(vpn.loginUrl));
+  if (vpn.loginUrl) $("kw-vpn-url").href = vpn.loginUrl;
+  const lab = doc.lab || {};
+  $("kw-lab").textContent = lab.error ? lab.error : (lab.keyInstalled ? "연구실 키 있음" : "연구실 키 없음") + (lab.ssh ? " · SSH 켜짐" : "");
+}
+
+async function loadNetwork() { renderNetwork(await api("/api/network")); }
+
+async function vpn(action) {
+  if (action === "disconnect" && !window.confirm("VPN 등록을 지웁니다. 다시 쓰려면 새로 로그인해야 합니다. 계속할까요?")) return;
+  try { renderNetwork(await api("/api/vpn/" + action, {})); message("VPN: 요청했습니다.", "success"); }
+  catch (e) { message(e.message, "error"); }
+}
+
+async function labInstall() {
+  try { renderNetwork(await api("/api/lab/install", {})); message("연구실 키를 넣었습니다.", "success"); }
+  catch (e) { message(e.message, "error"); }
+}
+
+// ---- device ----
+async function restart() {
+  if (!window.confirm("지금 콤마를 재시작할까요? 주행 중이면 조향·가감속이 곧바로 끝납니다.")) return;
+  try { await api("/api/device/restart", { confirm: true }); message("재시작을 요청했습니다.", "success"); }
+  catch (e) { message(e.message, "error"); }
+}
+
+async function logout() {
+  try { await api("/api/logout", {}); } catch (e) { /* the cookie goes anyway */ }
+  await refreshSession();
+}
+
+// ---- tabs ----
+async function openTab(tab) {
+  kw.tab = tab;
+  for (const button of document.querySelectorAll("nav.kw-nav button")) {
+    if (button.dataset.tab === tab) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
+  }
+  for (const section of document.querySelectorAll("section[data-part]")) show(section, section.id === "kw-" + tab);
+  message("");
+  try {
+    if (tab === "settings") await loadSettings();
+    else if (tab === "git") await loadGit(false);
+    else if (tab === "network") await loadNetwork();
+  } catch (e) {
+    if (e.status === 401) await refreshSession(); else message(e.message, "error");
+  }
+}
+
+async function refreshSession() {
+  kw.session = await api("/api/session");
+  const loggedIn = kw.session.loggedIn;
+  const device = kw.session.device || {};
+  $("kw-dot").classList.toggle("on", loggedIn);
+  $("kw-drive").textContent = device.offroad ? "시동 꺼짐" : device.parked ? "주차" : "주행 중";
+  show($("kw-login"), !loggedIn);
+  show($("kw-nav"), loggedIn);
+  const parts = new Set(kw.session.parts || []);
+  for (const button of document.querySelectorAll("nav.kw-nav button")) show(button, parts.has(button.dataset.tab));
+  if (!loggedIn) {
+    for (const section of document.querySelectorAll("section[data-part]")) show(section, false);
+    show($("kw-pair-start"), parts.has("owner"));
+    return;
+  }
+  const first = parts.has(kw.tab) ? kw.tab : ["settings", "git", "network", "device"].find((t) => parts.has(t));
+  if (first) await openTab(first);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  $("kw-pair-start").addEventListener("click", pairStart);
+  $("kw-pair-add").addEventListener("click", () => pairConfirm("add"));
+  $("kw-pair-recover").addEventListener("click", () => pairConfirm("recover"));
+  $("kw-git-prepare").addEventListener("click", gitPrepare);
+  $("kw-git-cancel").addEventListener("click", gitCancel);
+  $("kw-git-refresh").addEventListener("click", () => loadGit(true).catch((e) => message(e.message, "error")));
+  $("kw-vpn-connect").addEventListener("click", () => vpn("connect"));
+  $("kw-vpn-stop").addEventListener("click", () => vpn("stop"));
+  $("kw-vpn-disconnect").addEventListener("click", () => vpn("disconnect"));
+  $("kw-lab-install").addEventListener("click", labInstall);
+  $("kw-restart").addEventListener("click", restart);
+  $("kw-logout").addEventListener("click", logout);
+  for (const button of document.querySelectorAll("nav.kw-nav button")) button.addEventListener("click", () => openTab(button.dataset.tab));
+  refreshSession().catch((e) => message(e.message, "error"));
+});
