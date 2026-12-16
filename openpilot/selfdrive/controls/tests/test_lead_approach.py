@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import longitudinal_planner as kova_lp  # kova_up10_1215 3부: the planner's KOVA blocks moved there
 from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE, get_T_FOLLOW
 from openpilot.selfdrive.test.longitudinal_maneuvers.maneuver import Maneuver
@@ -95,6 +96,6 @@ class TestApproachManeuvers:
     d0 = steady_gap(personality, v_ego) if d0 is None else d0
     # check=False: braking at 5 m/s^2 from a near gap cannot be avoided at -3.5 m/s^2 (both versions alike)
     new = run(personality, v_ego, d0, speeds, bps, 30., check=False)
-    monkeypatch.setattr(lp, "APPROACH_DECEL_MAX", 0.0)  # never starts: the planner without this feature
+    monkeypatch.setattr(kova_lp, "APPROACH_DECEL_MAX", 0.0)  # never starts: the planner without this feature
     old = run(personality, v_ego, d0, speeds, bps, 30., check=False)
     np.testing.assert_allclose(new, old, atol=1e-9, err_msg=name)

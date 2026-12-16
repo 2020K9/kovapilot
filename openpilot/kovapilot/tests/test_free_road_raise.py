@@ -14,6 +14,7 @@ import pytest
 from opendbc.car.structs import car
 
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import longitudinal_planner as kova_lp  # kova_up10_1215 3부: the planner's KOVA blocks moved there
 import openpilot.cereal.messaging as messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.longitudinal import free_accel as fa
@@ -423,7 +424,7 @@ def test_with_guidance_bit_for_bit_as_before(monkeypatch):
     assert new.update(nav_known=True, **kw) == old.update(**kw)
     assert (new.state, new.wait_s, new.a_raise, new.reasons) == (old.state, old.wait_s, old.a_raise, old.reasons)
   # closed loop through the planner, with the hold reasons
-  import openpilot.selfdrive.controls.lib.longitudinal_planner as lpm
+  import openpilot.kovapilot.addon.longitudinal_planner as lpm  # kova_up10_1215 3부: FreeRoadRaise is made there
   cases = [{}, {"personality": P.aggressive}, {"personality": P.relaxed, "v0": kph(54)}, {"event": model_brake},
            {"event": lambda t, sm: lead(t, sm) if 5.0 <= t < 5.5 else None},
            {"turn_ahead": lambda t, v: v * 11.0 if t >= 6.0 else None}]
@@ -439,7 +440,7 @@ def test_signal_and_crossroad_distances_are_recorded_but_do_not_change_the_raise
   import openpilot.selfdrive.controls.lib.longitudinal_planner as lpm
   import openpilot.selfdrive.controls.plannerd as plannerd
   import openpilot.kovapilot.addon.plannerd as kova_plannerd  # kova_up10_1215 3부: the moved body too
-  for module in (fa, lpm, plannerd, kova_plannerd):
+  for module in (fa, lpm, kova_lp, plannerd, kova_plannerd):
     source = inspect.getsource(module)
     assert "trafficSignalDistanceM" not in source and "crossroadDistanceM" not in source
 
@@ -590,7 +591,7 @@ def test_steady_guidance_bit_for_bit_as_356f92736(monkeypatch, nav):
           "personality": rng.choice(personalities)}
     assert new.update(nav_known=nav, **kw) == old.update(nav_known=True, **kw)
     assert (new.state, new.wait_s, new.a_raise, new.reasons) == (old.state, old.wait_s, old.a_raise, old.reasons)
-  import openpilot.selfdrive.controls.lib.longitudinal_planner as lpm
+  import openpilot.kovapilot.addon.longitudinal_planner as lpm  # kova_up10_1215 3부: FreeRoadRaise is made there
   for case in ({}, {"personality": P.aggressive}, {"event": model_brake}, {"v0": kph(54)}):
     now = drive(seconds=14.0, nav_known=nav, **case)
     with monkeypatch.context() as m:

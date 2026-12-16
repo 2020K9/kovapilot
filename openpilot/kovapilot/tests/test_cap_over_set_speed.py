@@ -34,7 +34,7 @@ from openpilot.kovapilot.tests.test_camera_recovery_set_speed import FRAME_NS, P
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
 from openpilot.kovapilot.tests.test_free_road_raise import set_model
 from openpilot.kovapilot.tests.test_nav_speed_limit_group import can_event, hda_info
-import openpilot.selfdrive.controls.lib.longitudinal_planner as lp
+import openpilot.kovapilot.addon.longitudinal_planner as lp  # kova_up10_1215 3부: the planner's KOVA blocks moved there
 from openpilot.selfdrive.controls.lib.longitudinal_planner import (A_CRUISE_MIN, A_SPEED_CAP_MIN, CRUISE_ACCEL_RESPONSE_TIME,
                                                                    J_CRUISE_BP, J_CRUISE_VALS, LongitudinalPlanner)
 

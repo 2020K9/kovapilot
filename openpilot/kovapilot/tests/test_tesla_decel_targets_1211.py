@@ -25,6 +25,7 @@ from opendbc.car.structs import car
 from opendbc.car.tesla.values import CarControllerParams as TeslaCCP
 from opendbc.car.values import BRANDS, PLATFORMS
 from openpilot.cereal import log
+from openpilot.kovapilot.addon import longitudinal_planner as kova_lp  # kova_up10_1215 3부: the planner's KOVA blocks moved there
 from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges import camera_runtime
@@ -67,7 +68,7 @@ def plan(CP, frames=60, *, base=False, personality=P.standard, v_ego=25.0, v_cru
   """Planner rows (output, cap, cap source, cruise candidate, approach, E1, free raise reasons, plan source) for constant inputs.
   base: decel_targets patched back to the old False (kova_stock_decel = kova_stock_plan, the code before this change)."""
   if base:
-    with patch.object(lp, "decel_targets", lambda CP: False):
+    with patch.object(kova_lp, "decel_targets", lambda CP: False):
       planner = LongitudinalPlanner(CP, init_v=v_ego)
   else:
     planner = LongitudinalPlanner(CP, init_v=v_ego)
