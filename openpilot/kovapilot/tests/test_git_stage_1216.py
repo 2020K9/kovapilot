@@ -233,6 +233,16 @@ def test_a_good_start_removes_the_previous_folder(world):
   assert not (link_switch.state_dir(world.running) / git_stage.SWAP).exists()
 
 
+def test_an_older_commit_boots_pinned_so_the_updater_keeps_it(world):
+  """Not the branch head: pinned in the new folder (updated.kova_link_pin / launch_chffrplus.sh read it), as link_switch did."""
+  assert git_stage.prepare(world.running, {"branch": "master", "commit": world.m2}, r=world.stage)["pinned"] is True
+  assert git_stage.boot(world.running, r=world.stage) is True
+  assert world.head(world.running) == world.m2
+  assert link_switch.read_pin(world.running) == (world.m2, "master")
+  assert git_stage.rollback(world.running, "buildFailed") is True
+  assert link_switch.read_pin(world.running) is None  # the previous folder had no pin
+
+
 def test_a_new_preparation_waits_for_the_last_swap(world):
   _swapped(world)
   state = git_stage.prepare(world.running, {"branch": "master", "commit": None}, r=world.stage)
