@@ -357,9 +357,11 @@ class LabAccess:
       keys, content, _, ssh, hostname = await asyncio.to_thread(self._snapshot)
     return self._document(keys, content, ssh, hostname, can_change, tailscale)
 
-  async def install(self, tailscale=None) -> dict:
+  async def install(self, tailscale=None, *, any_state: bool = False) -> dict:
+    # KOVA kova_kovaweb_1216: any_state = kovaweb (after its login, at any vehicle state, janpoo 12/16 09:06); KovaLink's own
+    # request kept the Park/offroad condition (that route is refused now, gateway/app.py LINK_WRITES)
     async with self.lock:
-      if not self.can_change():
+      if not any_state and not self.can_change():
         raise LabAccessBlocked
       try:
         keys, content, ssh, hostname, plan, ssh_enabled = await asyncio.to_thread(self._install)

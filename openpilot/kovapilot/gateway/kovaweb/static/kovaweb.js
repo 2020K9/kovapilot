@@ -254,7 +254,9 @@ function renderNetwork(doc) {
   show($("kw-vpn-login"), Boolean(vpn.loginUrl));
   if (vpn.loginUrl) $("kw-vpn-url").href = vpn.loginUrl;
   const lab = doc.lab || {};
-  $("kw-lab").textContent = lab.error ? lab.error : (lab.keyInstalled ? "연구실 키 있음" : "연구실 키 없음") + (lab.ssh ? " · SSH 켜짐" : "");
+  const keyText = { installed: "연구실 키 있음", missing: "연구실 키 없음", outdated: "옛 연구실 키 — 넣기를 누르면 바꿈" };
+  $("kw-lab").textContent = lab.error ? lab.error : !lab.key ? "쓸 수 없음" :
+    (keyText[lab.key.state] || lab.key.state) + (lab.ssh && lab.ssh.enabled ? " · SSH 켜짐" : " · SSH 꺼짐");
 }
 
 async function loadNetwork() { renderNetwork(await api("/api/network")); }

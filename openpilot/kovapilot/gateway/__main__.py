@@ -130,6 +130,9 @@ def main() -> None:
   vehicle_params = SessionParams(device_state_params, session_car_params, is_offroad)
   native_longitudinal = NativeLongitudinal(device_state_params, partial(vehicle_capability, vehicle_params),
                                            telemetry.is_parked_and_disengaged)
+  # KOVA kova_kovaweb_1216: kept by name for kovaweb too (restart button, lab access key)
+  device_restart = DeviceRestart(partial(restart_allowed, PC), lambda: device_state_params.put_bool(REBOOT_KEY, True, block=True))
+  lab_access = LabAccess(Params(), parked_or_offroad)
   app = create_app(
     store, is_offroad,
     parked_provider=telemetry.is_parked_and_disengaged, applied_cruise_provider=telemetry.applied_cruise_sync,
@@ -146,12 +149,11 @@ def main() -> None:
                       enqueue=partial(link_switch.spawn, BASEDIR), pin=partial(link_switch.read_pin, BASEDIR),
                       auto_update=auto_update.enabled, staged_update=auto_update.staged),
     lan_access=lan[0] if lan else None,
-    restart=DeviceRestart(partial(restart_allowed, PC),
-                          lambda: device_state_params.put_bool(REBOOT_KEY, True, block=True)),
+    restart=device_restart,
     owner_pairing=owner_pairing, vehicle_info=vehicle_info, auto_update=auto_update, models=models,
     session_car_params=session_car_params,
     # KovaLink's lab access key (kova_labkey_1204): the same condition as the VPN registration below
-    lab_access=LabAccess(Params(), parked_or_offroad),
+    lab_access=lab_access,
   )
   if owner_pairing is not None:
     from openpilot.kovapilot.gateway.app import PAIR_STATE_KEY, watch_pairing
@@ -184,6 +186,11 @@ def main() -> None:
     # Git: a picked origin version prepared outside the running folder, for the next boot (kovaweb/git.py, git_stage.py, [전달 ③])
     from openpilot.kovapilot.gateway.kovaweb.git import git_part
     web_parts.append(git_part(BASEDIR))
+    # VPN, lab access key and Wi-Fi (read), at any vehicle state (kovaweb/network.py); restart with a confirmation (kovaweb/device.py)
+    from openpilot.kovapilot.gateway.kovaweb.device import device_part
+    from openpilot.kovapilot.gateway.kovaweb.network import network_part
+    web_parts.append(network_part(tailscale=tailscale if not PC else None, lab=lab_access))
+    web_parts.append(device_part(device_restart))
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
                              device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None

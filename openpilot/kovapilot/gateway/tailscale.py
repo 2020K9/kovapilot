@@ -230,23 +230,37 @@ class Tailscale:
       async with self.lock:
         if not self.offroad():
           raise web.HTTPConflict(text="VPN registration requires Park or offroad mode.")
-        if self.daemon is None or self.daemon.returncode is not None or not self.installed():
-          raise web.HTTPServiceUnavailable(text="Tailscale is unavailable.")
-        if request.match_info["action"] == "connect":
-          self._set_off(False)
-          if self.current["state"] in ("needsLogin", "starting", "stopped") and (self.login is None or self.login.done()):
-            self.auto_up = False
-            self.login = asyncio.create_task(self._authorize())
-            self.current = {"state": "authorizing"}
-        elif request.match_info["action"] == "stop":
-          await self._stop()
-        else:
-          self._set_off(False)
-          await self._cancel_login()
-          if await self._command("logout") is None:
-            raise web.HTTPServiceUnavailable(text="Could not disconnect Tailscale.")
-          self.current = {"state": "needsLogin"}
+        await self._apply(request.match_info["action"])
     return web.json_response(self.current, headers={"Cache-Control": "no-store"})
+
+  async def _apply(self, action: str) -> None:
+    """connect, stop or disconnect (self.lock held)."""
+    if self.daemon is None or self.daemon.returncode is not None or not self.installed():
+      raise web.HTTPServiceUnavailable(text="Tailscale is unavailable.")
+    if action == "connect":
+      self._set_off(False)
+      if self.current["state"] in ("needsLogin", "starting", "stopped") and (self.login is None or self.login.done()):
+        self.auto_up = False
+        self.login = asyncio.create_task(self._authorize())
+        self.current = {"state": "authorizing"}
+    elif action == "stop":
+      await self._stop()
+    else:
+      self._set_off(False)
+      await self._cancel_login()
+      if await self._command("logout") is None:
+        raise web.HTTPServiceUnavailable(text="Could not disconnect Tailscale.")
+      self.current = {"state": "needsLogin"}
+
+  async def change(self, action: str) -> dict:
+    """KOVA kova_kovaweb_1216: kovaweb's VPN change after its login - at any vehicle state (janpoo 12/16 09:06 '모든 변경은
+    주행중에도 가능'), applied at once (a network change); the page stays on the Wi-Fi, so a VPN turned off or logged out is
+    turned on or registered again from there. KOVA: 웹에서는 차 상태 상관없이 바로."""
+    if action not in ("connect", "stop", "disconnect"):
+      raise ValueError("unknown VPN action")
+    async with self.lock:
+      await self._apply(action)
+    return dict(self.current)
 
   async def _snapshot(self, request: web.Request) -> web.Response:
     auth = request.headers.getall("Authorization", [])
