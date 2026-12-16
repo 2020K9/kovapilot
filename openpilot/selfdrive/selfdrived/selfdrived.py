@@ -19,7 +19,6 @@ from openpilot.kovapilot.addon.selfdrived import PANDA_DISALLOWED_STEPS, Selfdri
 from openpilot.kovapilot.addon.selfdrived import KOVA_CHECKED_WITH  # KOVA kova_up10_1215 5부 B: our fields of three messages it reads
 from openpilot.kovapilot.addon import submaster as kova_msgs  # KOVA kova_up10_1215 5부 B: our messages read after theirs
 from openpilot.kovapilot.bridges.steer_yield import without_empty_overrides  # KOVA kova_teslasoftovimpl_1211
-from openpilot.kovapilot.config.longitudinal_personality import clamp_personality, get_longitudinal_personality  # KOVA: our gap levels
 
 from openpilot.selfdrive.car.car_events import CarEvents
 from openpilot.selfdrive.locationd.helpers import PoseCalibrator, Pose
@@ -569,7 +568,9 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
-      self.personality = clamp_personality(get_longitudinal_personality(self.params), self.gap_levels.levels)  # KOVA: our gap levels
+      personality = self.params.get("LongitudinalPersonality", return_default=True)
+      if personality != self._personality_param:
+        self._kova_personality_param(personality)  # KOVA kova_up10_1215 7부 (#39566): the new raw value as our level
       time.sleep(0.1)
 
   def run(self):

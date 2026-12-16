@@ -154,7 +154,7 @@ class FakeParams:
     self.reads.append(key)
     return bool(self.values.get(key))
 
-  def get(self, key):
+  def get(self, key, return_default=False):
     self.reads.append(key)
     return self.values.get(key)
 
@@ -172,8 +172,6 @@ class OnceEvent:
 
 def _params_thread_once(sd, monkeypatch):
   monkeypatch.setattr(selfdrived.time, "sleep", lambda s: None)
-  monkeypatch.setattr(selfdrived, "get_longitudinal_personality", lambda params: 1)
-  monkeypatch.setattr(selfdrived, "clamp_personality", lambda personality, levels: personality)
   sd.params_thread(OnceEvent())
 
 
