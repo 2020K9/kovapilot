@@ -25,6 +25,7 @@ def ui(started=False, live_levels=0, param_levels=3):
   state = object.__new__(ui_state_module.UIState)
   state.started = started
   state.sm = {"selfdriveState": SimpleNamespace(personalityLevels=live_levels)}
+  state.sm["kovaSelfdriveState"] = state.sm["selfdriveState"]  # kova_up10_1215 5부 B: personalityLevels is in kovaSelfdriveState
   state.personality_levels_param = param_levels
   return state
 

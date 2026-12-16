@@ -82,6 +82,19 @@ def _stock():
 
 
 class PlannerAddon:
+  def _kova_plan_message(self, sm):
+    """KOVA kova_up10_1215 5부 B: our longitudinalPlan fields in kovaLongitudinalPlan, made just before longitudinalPlan (its valid) and sent just
+    before it."""
+    import openpilot.cereal.messaging as messaging
+    msg = messaging.new_message('kovaLongitudinalPlan')
+    msg.valid = sm.all_checks()
+    plan = msg.kovaLongitudinalPlan
+    plan.kovaStoppedLeadBrake = bool(self.stopped_lead_braking)
+    plan.kovaLeadGo = int(self.kova_lead_go)  # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): 앞차 떠남 칸
+    # KOVA kova_limithudimpl_1211: 제한 동안 콤마 화면 목표·까닭(현대·기아 도로 제한의 kovaRoadLimitSync 는 처음 낼 때부터 받음)
+    plan.kovaLimitTargetKph, plan.kovaLimitReason = self.kova_limit_display.publish()
+    return msg
+
   def _kova_init(self, CP, dt):
     self.a_speed_cap = None
     self.speed_cap_source = None

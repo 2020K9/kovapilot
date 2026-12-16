@@ -12,13 +12,13 @@ import time
 import pytest
 
 import openpilot.cereal.messaging as messaging
-from openpilot.cereal import log
+from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.common.prefix import OpenpilotPrefix
 from openpilot.kovapilot.config.driver_monitoring import SESSION_DISABLED_PARAM
 
-NONE = log.DriverMonitoringState.DisableReason.none
-SESSION = log.DriverMonitoringState.DisableReason.session
+NONE = custom.KovaDriverMonitoring.DisableReason.none
+SESSION = custom.KovaDriverMonitoring.DisableReason.session
 INPUTS = ['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2']
 START_TIMEOUT_S = 30.  # a cold process start under a loaded test run
 
@@ -29,6 +29,7 @@ class Rig:
   def __init__(self):
     self.pm = messaging.PubMaster(INPUTS)
     self.sock = messaging.sub_sock('driverMonitoringState', conflate=False)
+    self.kova_sock = messaging.sub_sock('kovaDriverMonitoring', conflate=False)  # kova_up10_1215 5부 B: the reason, just before each
     self.out: list[tuple[float, int]] = []  # (logMonoTime s, disableReason)
     self.frame = 0
     self.next_slow = 0.
@@ -43,8 +44,9 @@ class Rig:
       self.proc.wait(10)
 
   def drain(self):
-    for m in messaging.drain_sock(self.sock):
-      self.out.append((m.logMonoTime / 1e9, m.driverMonitoringState.disableReason))
+    messaging.drain_sock(self.sock)
+    for m in messaging.drain_sock(self.kova_sock):
+      self.out.append((m.logMonoTime / 1e9, m.kovaDriverMonitoring.disableReason))
 
   def model(self):
     msg = messaging.new_message('driverStateV2', valid=True)

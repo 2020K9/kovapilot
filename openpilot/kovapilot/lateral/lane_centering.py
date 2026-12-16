@@ -878,9 +878,10 @@ class LaneCentering:
       self.state = State.active
     return float(base + dk)
 
-  def update_modeld(self, sm, model, CS, lane_change_state, alc, v_ego: float) -> float:
+  def update_modeld(self, sm, model, CS, lane_change_state, alc, v_ego: float, kova_meta=None) -> float:
     """model: this frame's modelV2 builder (action, laneLines, position, meta filled); CS: carState with the lamp openpilot
-    lights taken out (NavBlinker.driver_blinkers); alc: AutoLaneChange after DesireHelper.update()."""
+    lights taken out (NavBlinker.driver_blinkers); alc: AutoLaneChange after DesireHelper.update(); kova_meta: this frame's
+    kovaModelMeta builder (its kovaTurnSignal; kova_up10_1215 5부 B), model.meta-like objects in tests when None."""
     self.poll_setting()
     if self.setting != SETTING_ON and not self.low_active():
       return self.step_off()
@@ -902,7 +903,9 @@ class LaneCentering:
       auto_lane_change=getattr(alc, "active_dir", log.LaneChangeDirection.none) != log.LaneChangeDirection.none,
       # kova_lcsettle_1204: the new-lane settle after a crossing steers the car like a return; it waits the same way
       returning=bool(getattr(alc, "returning", False) or getattr(alc, "settling", False)),
-      nav_turn_signal=meta.kovaTurnSignal != custom.KovaTurnSignal.none,
+      # kova_up10_1215 5부 B: kovaModelMeta's (modeld); a model message alone has none (as the field's default)
+      nav_turn_signal=getattr(meta if kova_meta is None else kova_meta, "kovaTurnSignal", custom.KovaTurnSignal.none) !=
+      custom.KovaTurnSignal.none,
       desire=float(sum(desire_state[1:5])) if len(desire_state) >= 5 else 0.,
       model_curvature=float(model.action.desiredCurvature),
       lane_x=_arr(lines[1].x), left_y=_arr(lines[1].y), right_y=_arr(lines[2].y),
@@ -920,7 +923,7 @@ class LaneCentering:
     return 0.
 
   def publish(self, meta) -> None:
-    """modelV2.meta.kovaLaneCentering / kovaLaneCenteringAccel."""
+    """kovaModelMeta.kovaLaneCentering / kovaLaneCenteringAccel (kova_up10_1215 5부 B: were modelV2.meta)."""
     meta.kovaLaneCentering = STATE_NAMES[self.state]
     meta.kovaLaneCenteringAccel = float(self.accel)
 

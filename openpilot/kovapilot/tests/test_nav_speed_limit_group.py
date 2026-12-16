@@ -161,9 +161,10 @@ def test_nav_turn_switch_is_read_on_its_own_key():
 # --- events -----------------------------------------------------------------------------------
 
 def batch(*rows, mono=SEC):
-  message = messaging.new_message(CAMERA_EVENT_SERVICE, len(rows), valid=True, logMonoTime=mono)
+  message = messaging.new_message(CAMERA_EVENT_SERVICE, valid=True, logMonoTime=mono)
+  message.kovaCameraEvents.init("events", len(rows))  # kova_up10_1215 5부 B: the list is its events field
   for index, (source, event_id, distance, target) in enumerate(rows):
-    message.kovaCameraEvents[index] = {
+    message.kovaCameraEvents.events[index] = {
       "source": source, "session": "s", "eventId": event_id, "sequence": 1, "observedMonoTime": mono, "state": "present",
       "roadMatch": True, "verifiedSinglePoint": True, "distanceM": distance, "targetMps": target}
   return message.as_reader()

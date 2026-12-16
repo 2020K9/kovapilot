@@ -419,7 +419,9 @@ def plan(lead_one, lead_two, v_ego, frames=3):
     planner.update(sm)
     pm = MagicMock()
     planner.publish(sm, pm)
-    out.append((float(planner.output_a_target), bool(pm.send.call_args.args[1].longitudinalPlan.kovaStoppedLeadBrake),
+    # kova_up10_1215 5부 B: the flag is kovaLongitudinalPlan's, sent just before
+    kova = next(c.args[1] for c in pm.send.call_args_list if c.args[0] == "kovaLongitudinalPlan").kovaLongitudinalPlan
+    out.append((float(planner.output_a_target), bool(kova.kovaStoppedLeadBrake),
                 bool(planner.stopped_lead_brake.active)))
   return out
 

@@ -6,7 +6,7 @@ import pytest
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.always_lateral_runtime import TX_BLOCKED_LIMIT, AlwaysLateralRuntime
 from openpilot.kovapilot.config.kova_params import KovaParamsError
 from openpilot.kovapilot.gateway import native_longitudinal
@@ -29,7 +29,9 @@ def _cp(*, canfd=True, always_on=True, brand="hyundai", model="hyundaiCanfd", st
 
 class SM(dict):
   def __init__(self):
+    # kova_up10_1215 5부 B: our monitoring off reason is in kovaDriverMonitoring
     super().__init__(driverMonitoringState=log.DriverMonitoringState.new_message(),
+                     kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
                      pandaStates=[log.PandaState.new_message(safetyModel="hyundaiCanfd")])
     self.updated = {"pandaStates": False}
 
@@ -242,7 +244,7 @@ def test_driver_monitoring_terminal_alert_or_lockout_turns_it_off():
   assert d.rt.engaged
   # driver monitoring disabled by the KOVA option keeps the existing behavior
   d.sm["driverMonitoringState"].alertLevel = "three"
-  d.sm["driverMonitoringState"].disableReason = "session"
+  d.sm["kovaDriverMonitoring"].disableReason = "session"
   d.step()
   assert d.rt.engaged
 

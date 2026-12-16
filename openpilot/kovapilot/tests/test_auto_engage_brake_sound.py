@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime
 from openpilot.kovapilot.config import auto_engage_settings
 from openpilot.kovapilot.config.kova_params import AUTO_CRUISE_KEY
@@ -41,6 +41,7 @@ class Drive:
       pandaStates=[log.PandaState.new_message(safetyModel="hyundaiCanfd", safetyParam=1, controlsAllowed=True,
                                               alternativeExperience=alt)],
       driverMonitoringState=log.DriverMonitoringState.new_message(),
+      kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
       longitudinalPlan=log.LongitudinalPlan.new_message(),
       carControl=car.CarControl.new_message(),
       modelV2=log.ModelDataV2.new_message(),

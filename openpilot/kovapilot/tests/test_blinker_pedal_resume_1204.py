@@ -17,7 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config.personality_weights import LANE_CHANGE_START_DELAY_S
 from openpilot.kovapilot.engagement.pedal_resume import PedalResume, PedalResumeInputs, accelerator_start_allowed
@@ -34,6 +34,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_SPEED_MIN
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 P = log.LongitudinalPersonality
 KPH = 1 / 3.6
 
@@ -197,7 +198,7 @@ class World:
                               cruiseState=SimpleNamespace(available=True))
     self.cc = SimpleNamespace(enabled=engaged, latActive=True)
     self.lat_waiting = lat_waiting
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.sd = SimpleNamespace(personality=P.standard if personality is None else personality)
     self.reference = reference
     self.left_lane = True
@@ -224,7 +225,7 @@ class World:
           elif start:
             self.cc.enabled = True
       self.cc.latActive = self.cc.enabled or self.lat_waiting
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks(),
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks(),
             "selfdriveState": self.sd}
       if self.reference:
         self.alc.engaged = True
@@ -557,9 +558,9 @@ def test_cars_without_the_judged_lane_change_unchanged():
     cs = SimpleNamespace(vEgo=20.0, leftBlinker=True, rightBlinker=False, steeringPressed=False, steeringTorque=0.0,
                          leftBlindspot=False, rightBlindspot=False, blindspotFresh=False, brakePressed=False,
                          cruiseState=SimpleNamespace(available=True))
-    dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     for enabled in (False, False, True, True):
-      sm = {"carState": cs, "carControl": SimpleNamespace(enabled=enabled, latActive=True), "driverMonitoringState": dm}
+      sm = {"carState": cs, "carControl": SimpleNamespace(enabled=enabled, latActive=True), "driverMonitoringState": dm, "kovaDriverMonitoring": dm}
       alc.update(sm, model(0.0), dh.lane_change_state, 0.0)
       assert not alc.blinker_renewed()
       dh.update(cs, True, 0.0, alc)
@@ -635,7 +636,8 @@ def _run(rows, mode, reference):
   out = []
   for cs, lat, prob, engaged, offset in rows:
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
     if reference:
       alc.engaged = True
     alc.update(sm, model(offset), dh.lane_change_state, prob)

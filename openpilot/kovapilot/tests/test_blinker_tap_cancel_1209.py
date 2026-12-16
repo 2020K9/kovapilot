@@ -40,6 +40,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 
 LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, custom.KovaTurnSignal
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 SEC = 1_000_000_000
 
 
@@ -63,7 +64,7 @@ class TapCar:
                               standstill=False, steerFaultTemporary=False, steerFaultPermanent=False, sideCells=cells())
     self.wait_side(rear)
     self.cc = SimpleNamespace(enabled=True, latActive=True, orientationNED=[0.0, 0.0, 0.0])
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.ss = SimpleNamespace(active=True, alwaysOnLateralDriverOff=False, alwaysOnLateralActive=False, personality=None)
     self.nav = navigation(None)
     self.t, self.now, self.offset, self.prob = 0.0, 10 * SEC, 0.0, 0.0
@@ -95,8 +96,8 @@ class TapCar:
       if self.nav.current.valid and self.nav.current.distanceM > 0:
         self.nav.current.distanceM = max(0.0, self.nav.current.distanceM - self.cs.vEgo * DT_MDL)
       self.set_lamps()
-      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks(),
-               "selfdriveState": self.ss, "kovaNavigation": self.nav}, {"kovaNavigation": self.now})
+      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks(),
+               "selfdriveState": self.ss, "kovaSelfdriveState": self.ss, "kovaNavigation": self.nav}, {"kovaNavigation": self.now})
       driver = self.nb.driver_blinkers(self.cs)
       self.alc.update(sm, model(self.offset), self.dh.lane_change_state, self.prob, driver, self.now)
       self.dh.update(driver, self.cc.latActive, self.prob, self.alc)

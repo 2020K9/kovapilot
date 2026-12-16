@@ -8,16 +8,16 @@ KOVA: 콤마 3/3X 감시 꺼짐 'DM OFF' 원(믹스인) — 순정 driver_state.
 """
 import raylib_nb as rl
 
-from openpilot.cereal import log
+from openpilot.cereal import custom
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
-DM_ON = log.DriverMonitoringState.DisableReason.none
+DM_ON = custom.KovaDriverMonitoring.DisableReason.none
 
 
 def dm_off_shown(ui_state) -> bool:
   """KOVA (320026f4d): shown also without driverStateV2 while this drive's driverMonitoringState says our monitoring is off."""
-  return ui_state.received_since_started("driverMonitoringState") and ui_state.sm["driverMonitoringState"].disableReason != DM_ON
+  return ui_state.received_since_started("kovaDriverMonitoring") and ui_state.sm["kovaDriverMonitoring"].disableReason != DM_ON
 
 
 class DriverStateAddon:
@@ -38,9 +38,10 @@ class DriverStateAddon:
                     size, 0, rl.WHITE)
     return True
 
-  def _kova_dm_off_update(self, dm_state) -> bool:
-    """Reads the off state; while off only the circle's place is updated (True: the stock face update is skipped)."""
-    self.disable_reason = dm_state.disableReason
+  def _kova_dm_off_update(self, sm) -> bool:
+    """Reads the off state (kovaDriverMonitoring); while off only the circle's place is updated (True: the stock face update is
+    skipped)."""
+    self.disable_reason = sm["kovaDriverMonitoring"].disableReason
     if self.disable_reason == DM_ON:
       return False
     self.is_active = False

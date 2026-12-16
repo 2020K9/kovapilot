@@ -12,6 +12,8 @@ KOVA: selfdrived 우리 몸통(믹스인) — 순정 selfdrived.py 는 가져오
 import os
 import time
 
+import openpilot.cereal.messaging as messaging
+
 from openpilot.cereal import custom, log
 from opendbc.car.structs import car
 from openpilot.common.realtime import DT_CTRL
@@ -29,6 +31,10 @@ from openpilot.kovapilot.engagement.park_cancel_hold import (DASHCAM_MODE_PARAM,
 from openpilot.selfdrive.controls.lib.latcontrol_angle import angle_held_at_limit, get_angle_hold_limit, steer_saturated_alert
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
 from openpilot.selfdrive.selfdrived.events import ET
+
+# KOVA kova_up10_1215 5부 B: our fields of modelV2, longitudinalPlan and driverMonitoringState arrive just before each; selfdrived reads them
+# but checks only those (they are left out of its commIssue checks, so these add no new reason to disengage)
+KOVA_CHECKED_WITH = ['kovaModelMeta', 'kovaLongitudinalPlan', 'kovaDriverMonitoring']
 
 REPLAY = "REPLAY" in os.environ
 SIMULATION = "SIMULATION" in os.environ
@@ -120,12 +126,12 @@ class SelfdriveDAddon:
 
   def _kova_lane_change(self, CS) -> None:
     """The stock lane change events with our automatic lane change (returning, waiting, edge lane) and blind spot judgement."""
-    auto_lane_change = self.sm['modelV2'].meta.kovaAutoLaneChange
+    auto_lane_change = self.sm['kovaModelMeta'].kovaAutoLaneChange  # KOVA kova_up10_1215 5부 B: our modelV2.meta fields
     if auto_lane_change == custom.KovaAutoLaneChange.returning:
       self.events.add(EventName.autoLaneChange)
     elif self.sm['modelV2'].meta.laneChangeState == LaneChangeState.preLaneChange:
       direction = self.sm['modelV2'].meta.laneChangeDirection
-      if lane_change_blocked_alert(CS, self.sm['modelV2'].meta):
+      if lane_change_blocked_alert(CS, self.sm['modelV2'].meta, self.sm['kovaModelMeta']):
         self.events.add(EventName.laneChangeBlocked)
       elif auto_lane_change != custom.KovaAutoLaneChange.none:
         self.events.add(EventName.autoLaneChange)
@@ -172,7 +178,7 @@ class SelfdriveDAddon:
     # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the planner's state for a lead that left while the model said
     # stop (kovapilot/longitudinal/launch_profile.py) alerts once as it changes to 1 (the alert only) or to 2 (following it off);
     # the planner gives each at most once per stop. KOVA: 앞차 떠남 칸이 1·2로 바뀌는 순간에만 알림 한 번.
-    lead_go = self.sm['longitudinalPlan'].kovaLeadGo
+    lead_go = self.sm['kovaLongitudinalPlan'].kovaLeadGo  # KOVA kova_up10_1215 5부 B
     if (lead_go_alert := lead_go_event(self.lead_go_prev, lead_go)) is not None:
       self.events.add(lead_go_alert)
     self.lead_go_prev = lead_go
@@ -272,13 +278,18 @@ class SelfdriveDAddon:
       alerts = without_engage_sound(alerts)
     return alerts
 
-  def _kova_selfdrive_state(self, ss) -> None:
+  def _kova_selfdrive_state(self) -> None:
+    """KOVA kova_up10_1215 5부 B: our selfdriveState fields in kovaSelfdriveState, made and sent just before selfdriveState (controlsd wakes on
+    selfdriveState and reads this one of the same cycle)."""
+    msg = messaging.new_message('kovaSelfdriveState', valid=True)
+    ss = msg.kovaSelfdriveState
     ss.personalityLevels = self.gap_levels.levels
     if self.always_lateral is not None:
       ss.alwaysOnLateralEngaged = self.always_lateral.engaged
       ss.alwaysOnLateralActive = self.always_lateral.active
       ss.alwaysOnLateralDriverOff = self.always_lateral.driver_off
     ss.kovaPreparing = self.auto_engage is not None and self.auto_engage.preparing
+    self.pm.send('kovaSelfdriveState', msg)
 
   def _kova_before_state(self, CS) -> tuple[bool, bool]:
     """After update_events, before the state machine: the automatic engagement and getting ready (step)."""

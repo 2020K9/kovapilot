@@ -229,11 +229,13 @@ def car_heading(CC) -> float | None:
   return yaw if math.isfinite(yaw) else None
 
 
-def steering_requested(ss) -> bool:
+def steering_requested(ss, kss=None) -> bool:
   """selfdriveState asks for steering, as kovapilot/bridges/always_lateral_runtime.steering_requested that controlsd
   checks before the standstill and the steering faults for carControl.latActive (the same in the tests): cruise engaged
-  unless the driver turned the steering off with the LFA button, or always-on lateral active."""
-  return bool((ss.active and not ss.alwaysOnLateralDriverOff) or ss.alwaysOnLateralActive)
+  unless the driver turned the steering off with the LFA button, or always-on lateral active. kss: kovaSelfdriveState
+  (kova_up10_1215 5부 B), ss when None."""
+  kss = ss if kss is None else kss
+  return bool((ss.active and not kss.alwaysOnLateralDriverOff) or kss.alwaysOnLateralActive)
 
 
 def nav_lane(navigation, received_ns: int, now_ns: int) -> tuple[int, int] | None:
@@ -477,7 +479,11 @@ class NavBlinker:
       ss = sm["selfdriveState"]
     except KeyError:
       return False
-    return steering_requested(ss) and not CS.steerFaultTemporary and not CS.steerFaultPermanent
+    try:
+      kss = sm["kovaSelfdriveState"]  # KOVA kova_up10_1215 5부 B: our selfdriveState fields
+    except KeyError:
+      kss = None  # a test sm with selfdriveState carrying them
+    return steering_requested(ss, kss) and not CS.steerFaultTemporary and not CS.steerFaultPermanent
 
   def _stop_turn(self, why: str) -> None:
     self.done_side, self.done_point = self.turn_side, self.turn_point

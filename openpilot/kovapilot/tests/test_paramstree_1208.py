@@ -281,9 +281,10 @@ def _road_limit_drive(runtime: CameraRuntime) -> list[tuple]:
     limit = 100.0 if step < 50 or step >= 250 else 60.0
     tracker.update(limit, now, odo, speed)
     events = tracker.step(now, odo)
-    message = messaging.new_message(CAMERA_EVENT_SERVICE, len(events), valid=True, logMonoTime=now)
+    message = messaging.new_message(CAMERA_EVENT_SERVICE, valid=True, logMonoTime=now)
+    message.kovaCameraEvents.init("events", len(events))  # kova_up10_1215 5부 B: the list is its events field
     for index, event in enumerate(events):
-      message.kovaCameraEvents[index] = event
+      message.kovaCameraEvents.events[index] = event
     runtime.update(message.as_reader())
     cap = runtime.speed_cap(now, speed, 100 / 3.6)
     out.append((None if cap is None else round(cap, 6), runtime.cap_decel_mps2, runtime.cap_recovery))

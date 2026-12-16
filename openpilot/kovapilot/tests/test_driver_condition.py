@@ -18,7 +18,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime, steering_requested
 from openpilot.kovapilot.tests.test_always_lateral_runtime import SM, Drive, _cp
 from openpilot.selfdrive.selfdrived.events import EVENTS, ET, Events
@@ -140,8 +140,10 @@ def _controls_cc(ss, CS):
   model = log.ModelDataV2.new_message()
   model.action.desiredCurvature = 0.001
   sm = {"carState": CS, "vehicleParameters": lp, "longitudinalPlan": SimpleNamespace(aTarget=0.5, shouldStop=False),
-        "modelV2": model, "selfdriveState": ss, "onroadEvents": [], "lateralDelay": SimpleNamespace(lateralDelay=0.1),
-        "lateralManeuverPlan": None}
+        "modelV2": model, "selfdriveState": ss, "kovaSelfdriveState": ss, "onroadEvents": [], "lateralDelay": SimpleNamespace(lateralDelay=0.1),
+        "lateralManeuverPlan": None,
+        # kova_up10_1215 5부 B: our fields of modelV2 and longitudinalPlan in their kova messages (none set here)
+        "kovaModelMeta": custom.KovaModelMeta.new_message(), "kovaLongitudinalPlan": custom.KovaLongitudinalPlan.new_message()}
   c.sm = MagicMock()
   c.sm.__getitem__.side_effect = sm.__getitem__
   c.sm.valid = {"lateralManeuverPlan": False}

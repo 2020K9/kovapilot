@@ -151,8 +151,10 @@ def test_nothing_new_is_read_for_the_display(monkeypatch):
 
   source = inspect.getsource(telemetry.CerealTelemetry.__init__)
   services = '"carState", "carControl", "selfdriveState", "modelV2", "managerState", "kovaNavigation",'
-  assert f"SubMaster([{services}" in source and '"radarTracks", "radarState"])' in source
-  assert source.count('"') == 2 * 9  # the nine services above and no more
+  assert f"SubMaster([{services}" in source and '"radarTracks", "radarState",' in source
+  # kova_up10_1215 5부 B: + our three messages sent with selfdriveState, modelV2 and longitudinalPlan (their fields were in them)
+  assert '"kovaSelfdriveState", "kovaModelMeta", "kovaLongitudinalPlan"])' in source
+  assert source.count('"') == 2 * 12  # the twelve services above and no more
 
   def forbidden(*args, **kwargs):
     raise AssertionError("read for the display")

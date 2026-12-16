@@ -136,10 +136,12 @@ TESLA_GEAR_END_GEARS = (GearShifter.neutral, GearShifter.park)
 TESLA_GEAR_END_SPEED = 2.5  # m/s
 
 
-def steering_requested(ss) -> bool:
+def steering_requested(ss, kss=None) -> bool:
   """controlsd: openpilot steers when engaged unless the driver turned the steering off with the LFA button
-  (selfdriveState.alwaysOnLateralDriverOff, cruise then drives without steering), or always-on lateral is active."""
-  return bool((ss.active and not ss.alwaysOnLateralDriverOff) or ss.alwaysOnLateralActive)
+  (alwaysOnLateralDriverOff, cruise then drives without steering), or always-on lateral is active. ss: selfdriveState (active);
+  kss: kovaSelfdriveState (our fields, kova_up10_1215 5부 B), ss when None (an object with all three)."""
+  kss = ss if kss is None else kss
+  return bool((ss.active and not kss.alwaysOnLateralDriverOff) or kss.alwaysOnLateralActive)
 
 
 def has_event_type(events, event_type: str, ignored=frozenset()) -> bool:

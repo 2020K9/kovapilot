@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from openpilot.cereal import log, messaging
+from openpilot.cereal import custom, log, messaging
 from openpilot.kovapilot.lateral import lane_centering as lc
 from openpilot.kovapilot.lateral.lane_centering import DT, Inputs, LaneCentering, State, corrected_curvature
 
@@ -182,7 +182,8 @@ def _pin_kph(t):
 
 
 def _pin_rows(make, setting):
-  """(km/h, the correction, the curvature sent, modelV2.meta.kovaLaneCentering, kovaLaneCenteringAccel) per frame."""
+  """(km/h, the correction, the curvature sent, kovaLaneCentering, kovaLaneCenteringAccel) per frame (kovaModelMeta's after kova_up10_1215
+  5부 B, the same Float32 - so the same pins)."""
   lcn = make(setting)
   rows = []
   for j in range(int(round(120. / DT))):
@@ -192,9 +193,10 @@ def _pin_rows(make, setting):
     msg = model_msg(car=0.25 * math.sin(2. * math.pi * t / 37.), path=0.15 * math.sin(2. * math.pi * t / 23. + 1.), k=k,
                     prob=0.3 if 70. <= t < 72. else 0.9)
     out = modeld_step(lcn, msg, kph=kph, lat=not (105. <= t < 107.), steering=95. <= t < 96., blinker=80. <= t < 82.)
-    lcn.publish(msg.modelV2.meta)
-    rows.append((kph, out, corrected_curvature(k, out), msg.modelV2.meta.kovaLaneCentering.raw,
-                 msg.modelV2.meta.kovaLaneCenteringAccel))
+    kmeta = custom.KovaModelMeta.new_message()  # kova_up10_1215 5부 B: our meta fields are in kovaModelMeta
+    lcn.publish(kmeta)
+    rows.append((kph, out, corrected_curvature(k, out), kmeta.kovaLaneCentering.raw,
+                 kmeta.kovaLaneCenteringAccel))
   return rows
 
 
@@ -496,10 +498,11 @@ def test_modeld_gives_the_car_and_the_model():
   addon = (ROOT / "kovapilot/addon/modeld.py").read_text()
   assert "LCN = LaneCentering(params, car=CP.carFingerprint)" in addon
   a = addon.index("LCN.set_model_key(lane_centering_model_key(chestnut, models.big_sha, models.provenance.record()))")
-  b = addon.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)")
+  # kova_up10_1215 5부 B: + kova_meta (kovaModelMeta, our meta fields)
+  b = addon.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego, kova_meta)")
   assert "self.provenance.start_hashes()" in addon[addon.index("  def running("):addon.index("  def fell_back(")] and a < b
   assert src.index("kova_models.running(model.chestnut)") < src.index("kova.lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering)") < \
-    src.index("kova_curvature.update(sm, modelv2_send, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, model.chestnut,")
+    src.index("kova_curvature.update(sm, modelv2_send, kova_meta_send.kovaModelMeta, DH, ALC, LCN, driver_cs, v_ego, action,\n")
   header = (ROOT / "common/params_keys.h").read_text()
   assert '{"KovaLaneCenteringLearned", {PERSISTENT, JSON}},' in header
 

@@ -7,7 +7,7 @@ steering on again like any steering that is off (vault 10-Rules/FEATURE_DEFINITI
 KOVA: LFA 버튼으로 끄면 크루즈 중에도 조향 꺼짐(계기판 LFA 숨김), 다시 누르거나 크루즈를 새로 켜면 켜짐(녹색)."""
 from types import SimpleNamespace
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.always_lateral_runtime import steering_requested
 from openpilot.kovapilot.tests.test_always_lateral_runtime import Drive, _cp
 
@@ -108,7 +108,7 @@ def test_steering_requested():
 
 
 def test_selfdrive_state_field_default_off():
-  msg = log.SelfdriveState.new_message()
+  msg = custom.KovaSelfdriveState.new_message()  # kova_up10_1215 5부 B: our selfdriveState fields are kovaSelfdriveState's
   assert msg.alwaysOnLateralDriverOff is False
   msg.alwaysOnLateralDriverOff = True
   assert steering_requested(SimpleNamespace(active=True, alwaysOnLateralDriverOff=msg.alwaysOnLateralDriverOff,

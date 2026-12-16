@@ -61,7 +61,7 @@ class FakeSM:
     self.msgs = {}
     self.frame = 1
     self.updated = {"selfdriveState": False}
-    self.recv_frame = dict.fromkeys(("selfdriveState", "carState", "carControl", "longitudinalPlan"), 0)
+    self.recv_frame = dict.fromkeys(("selfdriveState", "carState", "carControl", "kovaLongitudinalPlan"), 0)
 
   def __getitem__(self, name):
     return self.msgs[name]
@@ -95,7 +95,7 @@ def popup(level: int, frames: int = 30) -> list[str]:
       sm.msgs["selfdriveState"] = ss
       sm.msgs["carControl"] = SimpleNamespace(latActive=True)
       sm.msgs["carState"] = SimpleNamespace(vCruiseCluster=100.0, vEgoCluster=0.0, vEgo=25.0, steeringAngleDeg=0.0)
-      sm.msgs["longitudinalPlan"] = SimpleNamespace(kovaLimitReason=0, kovaLimitTargetKph=0.0)
+      sm.msgs["kovaLongitudinalPlan"] = SimpleNamespace(kovaLimitReason=0, kovaLimitTargetKph=0.0)  # the limit display's (none)
       sm.recv_frame = dict.fromkeys(sm.recv_frame, sm.frame)
       sm.updated["selfdriveState"] = True
       ui._update_status()

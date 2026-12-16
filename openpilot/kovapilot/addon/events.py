@@ -21,14 +21,15 @@ def auto_lane_change_alert(CP, CS, sm, metric: bool, soft_disable_time: int, per
   Alert, AlertStatus, AlertSize, Priority, VisualAlert, AudibleAlert = (E.Alert, E.AlertStatus, E.AlertSize, E.Priority, E.VisualAlert,
                                                                         E.AudibleAlert)
   meta = sm['modelV2'].meta
-  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.returning:
+  auto = sm['kovaModelMeta'].kovaAutoLaneChange  # KOVA kova_up10_1215 5부 B: our modelV2.meta fields, sent just before it
+  if auto == custom.KovaAutoLaneChange.returning:
     return Alert(
       "Lane Change Canceled",
       "Returning to Lane",
       AlertStatus.userPrompt, AlertSize.mid,
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .1)
   side = "Left" if meta.laneChangeDirection == log.LaneChangeDirection.left else "Right"
-  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.edgeLane:
+  if auto == custom.KovaAutoLaneChange.edgeLane:
     # the navigation reports the outermost lane: no automatic lane change that way (UI shows it translated)
     text = "Leftmost Lane: No Auto Lane Change" if side == "Left" else "Rightmost Lane: No Auto Lane Change"
     return Alert(
@@ -36,7 +37,7 @@ def auto_lane_change_alert(CP, CS, sm, metric: bool, soft_disable_time: int, per
       "",
       AlertStatus.normal, AlertSize.small,
       Priority.LOW, VisualAlert.none, AudibleAlert.none, .1)
-  if meta.kovaAutoLaneChange == custom.KovaAutoLaneChange.waiting:
+  if auto == custom.KovaAutoLaneChange.waiting:
     text = f"Waiting for {side} Lane to Clear"
   else:
     text = f"Changing Lanes {side} Automatically"

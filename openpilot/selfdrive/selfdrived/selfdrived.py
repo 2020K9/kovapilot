@@ -16,6 +16,8 @@ from openpilot.common.realtime import config_realtime_process, Priority, Ratekee
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.gps import get_gps_location_service
 from openpilot.kovapilot.addon.selfdrived import PANDA_DISALLOWED_STEPS, SelfdriveDAddon, car_cruise_without_openpilot  # noqa: F401  # KOVA
+from openpilot.kovapilot.addon.selfdrived import KOVA_CHECKED_WITH  # KOVA kova_up10_1215 5부 B: our fields of three messages it reads
+from openpilot.kovapilot.addon import submaster as kova_msgs  # KOVA kova_up10_1215 5부 B: our messages read after theirs
 from openpilot.kovapilot.bridges.steer_yield import without_empty_overrides  # KOVA kova_teslasoftovimpl_1211
 from openpilot.kovapilot.config.longitudinal_personality import clamp_personality, get_longitudinal_personality  # KOVA: our gap levels
 
@@ -75,7 +77,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     self.big_model_ready_t = 0.
 
     # Setup sockets
-    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents'])
+    self.pm = messaging.PubMaster(['selfdriveState', 'onroadEvents', 'kovaSelfdriveState'])  # KOVA kova_up10_1215 5부 B
 
     self.gps_location_service = get_gps_location_service(self.params)
     self.gps_packets = [self.gps_location_service]
@@ -91,14 +93,14 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     if REPLAY:
       # no vipc in replay will make them ignored anyways
       ignore += ['narrowRoadCameraState', 'wideRoadCameraState']
-    self.sm = messaging.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'extrinsicsCalibration',
+    self.sm = kova_msgs.SubMaster(['deviceState', 'pandaStates', 'peripheralState', 'modelV2', 'extrinsicsCalibration',
                                    'carOutput', 'driverMonitoringState', 'longitudinalPlan', 'deviceMotion', 'lateralDelay',
                                    'managerState', 'vehicleParameters', 'radarState', 'lateralTorqueParameters',
                                    'controlsState', 'carControl', 'driverAssistance', 'alertDebug', 'userBookmark',
                                    'lateralManeuverPlan'] + \
-                                   self.camera_packets + self.sensor_packets + self.gps_packets,
-                                  ignore_alive=ignore, ignore_avg_freq=ignore,
-                                  ignore_valid=ignore, frequency=int(1/DT_CTRL))
+                                   self.camera_packets + self.sensor_packets + self.gps_packets + KOVA_CHECKED_WITH,
+                                  ignore_alive=ignore + KOVA_CHECKED_WITH, ignore_avg_freq=ignore + KOVA_CHECKED_WITH,
+                                  ignore_valid=ignore + KOVA_CHECKED_WITH, frequency=int(1/DT_CTRL))  # KOVA
 
     # read params
     self.is_metric = self.params.get_bool("IsMetric")
@@ -518,6 +520,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     self.AM.process_alerts(self.sm.frame, clear_event_types)
 
   def publish_selfdriveState(self, CS):
+    self._kova_selfdrive_state()  # KOVA kova_up10_1215 5부 B: kovaSelfdriveState, sent just before selfdriveState
     # selfdriveState
     ss_msg = messaging.new_message('selfdriveState')
     ss_msg.valid = True
@@ -527,7 +530,6 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     ss.state = self.state_machine.state
     ss.engageable = not self.events.contains(ET.NO_ENTRY)
     ss.personality = self.personality
-    self._kova_selfdrive_state(ss)  # KOVA: our selfdriveState fields
 
     ss.alertText1 = self.AM.current_alert.alert_text_1
     ss.alertText2 = self.AM.current_alert.alert_text_2

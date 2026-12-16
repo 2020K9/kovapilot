@@ -90,10 +90,11 @@ def guide_point(navigation, navigation_mono_ns: int, now_ns: int) -> tuple[int, 
 NO_FIELDS = (0., 0, EVENT_NONE, 0, False)
 
 
-def cluster_fields(plan, radar_state, navigation, navigation_mono_ns: int, now_ns: int, model) -> tuple[float, int, int, int, bool]:
+def cluster_fields(plan, radar_state, navigation, navigation_mono_ns: int, now_ns: int, model,
+                   kova_plan=None) -> tuple[float, int, int, int, bool]:
   """leadDistance, naviSpeedLimit, naviEventType, naviEventSpeed, leadLimiting; never raises (controlsd)."""
   try:
-    return _cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model)
+    return _cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model, kova_plan)
   except (AttributeError, TypeError, ValueError, OverflowError):
     return NO_FIELDS
 
@@ -112,14 +113,15 @@ def _write_fields(hud_control, fields) -> None:
    hud_control.leadLimiting) = values
 
 
-def apply_cluster_fields(hud_control, plan, radar_state, navigation, navigation_mono_ns: int, now_ns: int, model) -> None:
+def apply_cluster_fields(hud_control, plan, radar_state, navigation, navigation_mono_ns: int, now_ns: int, model,
+                         kova_plan=None) -> None:
   """Fill the five hudControl cluster fields; never raises (controlsd).
 
   The Int16 fields are int() then clipped to -32768..32767, leadDistance float(), leadLimiting bool(); a value that
   still fails (None, NaN, a capnp error) writes NO_FIELDS instead, so a bad input can not stop controlsd every cycle.
   """
   try:
-    _write_fields(hud_control, cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model))
+    _write_fields(hud_control, cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model, kova_plan))
   except Exception:
     try:
       _write_fields(hud_control, NO_FIELDS)
@@ -127,12 +129,14 @@ def apply_cluster_fields(hud_control, plan, radar_state, navigation, navigation_
       pass
 
 
-def _cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model):
+def _cluster_fields(plan, radar_state, navigation, navigation_mono_ns, now_ns, model, kova_plan=None):
   lead = radar_state.leadOne
   lead_distance = float(lead.dRel) if lead.present and isfinite(lead.dRel) and lead.dRel > 0 else 0.
   lead_limiting = bool(plan.hasLead) and str(plan.longitudinalPlanSource) in LEAD_SOURCES
 
-  reason, target = int(plan.kovaLimitReason), int(plan.kovaLimitTargetKph)
+  # KOVA kova_up10_1215 5부 B: our two fields are in kovaLongitudinalPlan (kova_plan; a plan-like object with them when None)
+  limits = plan if kova_plan is None else kova_plan
+  reason, target = int(limits.kovaLimitReason), int(limits.kovaLimitTargetKph)
   target = target if 0 < target < 255 else 0
   speed_limit, event_type, event_speed = 0, EVENT_NONE, 0
   guide = guide_point(navigation, navigation_mono_ns, now_ns)

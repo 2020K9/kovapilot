@@ -4,7 +4,7 @@ from unittest.mock import Mock
 import pytest
 from opendbc.car.structs import car
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.auto_engage_runtime import AutoEngageRuntime
 from openpilot.kovapilot.config import auto_engage_settings
 from openpilot.kovapilot.config.kova_params import AUTO_CRUISE_KEY
@@ -32,6 +32,7 @@ def _runtime(monkeypatch, tmp_path, *, requested=True, stock=False):
     deviceState=log.DeviceState.new_message(started=True, startedMonoTime=1_000_000_000),
     pandaStates=[log.PandaState.new_message(safetyModel="hyundai", safetyParam=1, controlsAllowed=True)],
     driverMonitoringState=log.DriverMonitoringState.new_message(),
+    kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
     longitudinalPlan=log.LongitudinalPlan.new_message(),
     carControl=car.CarControl.new_message(),
     modelV2=log.ModelDataV2.new_message(),

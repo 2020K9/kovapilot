@@ -7,12 +7,12 @@ from dataclasses import replace
 import pytest
 
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom
 from openpilot.common.params import Params, ParamKeyFlag
 from openpilot.common.prefix import OpenpilotPrefix
 import openpilot.system.manager.manager as manager
 from openpilot.system.manager.process_config import driver_monitoring_model
-from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet
+from openpilot.kovapilot.bridges.driver_monitoring import reason_packet
 from openpilot.kovapilot.config.driver_monitoring import (DRIVER_MONITORING_CONFIG, SESSION_DISABLED_PARAM,
                                                           DriverMonitoringDisableReason, disable_reason)
 from openpilot.kovapilot.engagement.dm_session_disable import (DriverMonitoringSessionGesture, SessionDisableContext,
@@ -64,8 +64,8 @@ def fresh_dmonitoringd_state():
   """What a newly started dmonitoringd publishes: it reads the reason from Params at start."""
   reason = disable_reason(Params())
   if reason == NONE:
-    return log.DriverMonitoringState.DisableReason.none
-  return disabled_state_packet(reason, False, valid=True).driverMonitoringState.disableReason
+    return custom.KovaDriverMonitoring.DisableReason.none
+  return reason_packet(reason, valid=True).kovaDriverMonitoring.disableReason  # kova_up10_1215 5부 B: sent just before driverMonitoringState
 
 
 def test_dm_off_stays_off_across_restarts_ignition_and_drives(params):
@@ -78,7 +78,7 @@ def test_dm_off_stays_off_across_restarts_ignition_and_drives(params):
     ignition_cycle(params)
     assert disable_reason(Params()) == SESSION, cycle
     # a new drive: dmonitoringd starts again and the driver engages
-    assert fresh_dmonitoringd_state() == log.DriverMonitoringState.DisableReason.session, cycle
+    assert fresh_dmonitoringd_state() == custom.KovaDriverMonitoring.DisableReason.session, cycle
     assert not three_cancels(params, 100.0 + cycle * 10, selfdrive_enabled=True, parked=False)
     assert disable_reason(Params()) == SESSION, cycle
     assert not driver_monitoring_model(True, Params(), car.CarParams.new_message())
@@ -98,5 +98,5 @@ def test_driver_turning_dm_back_on_stays_on(params):
     restart_manager()
     ignition_cycle(params)
     assert disable_reason(Params()) == NONE, cycle
-    assert fresh_dmonitoringd_state() == log.DriverMonitoringState.DisableReason.none, cycle
+    assert fresh_dmonitoringd_state() == custom.KovaDriverMonitoring.DisableReason.none, cycle
     assert driver_monitoring_model(True, Params(), car.CarParams.new_message())

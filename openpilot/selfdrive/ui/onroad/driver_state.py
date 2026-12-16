@@ -120,7 +120,7 @@ class DriverStateRenderer(DriverStateAddon, Widget):  # KOVA 320026f4d: 'DM OFF'
 
     # Get monitoring state
     dm_state = sm["driverMonitoringState"]
-    if self._kova_dm_off_update(dm_state):  # KOVA 320026f4d: while our monitoring is off only the circle's place
+    if self._kova_dm_off_update(sm):  # KOVA 320026f4d: while our monitoring is off only the circle's place
       return
     self.is_active = dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision
     self.is_rhd = dm_state.isRHD

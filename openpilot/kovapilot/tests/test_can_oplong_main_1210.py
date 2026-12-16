@@ -20,7 +20,7 @@ from opendbc.car.hyundai.can_oplong_main import MAIN_REON_HOLDOFF_FRAMES
 from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE as AE
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges import always_lateral_runtime as alr
 from openpilot.kovapilot.bridges.always_lateral_runtime import AlwaysLateralRuntime
 from openpilot.kovapilot.config import auto_engage_settings
@@ -258,6 +258,7 @@ def _auto_runtime(monkeypatch, tmp_path, *, auto_cruise=True, always_on=False):
     pandaStates=[log.PandaState.new_message(safetyModel="hyundai", safetyParam=1, controlsAllowed=True,
                                             alternativeExperience=cp.alternativeExperience)],
     driverMonitoringState=log.DriverMonitoringState.new_message(),
+    kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
     longitudinalPlan=log.LongitudinalPlan.new_message(),
     carControl=car.CarControl.new_message(),
     modelV2=log.ModelDataV2.new_message(),

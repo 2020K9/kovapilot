@@ -168,7 +168,7 @@ def run_return(v, y0, heading0, curvature0, width=LANE_WIDTH, rear=None, seconds
       d = rear(t)
       cs.sideCells = cells(right=cell(d is not None, d if d is not None else 25.0))
     m = lanes(y, psi, width)
-    sm = {"carState": cs, "carControl": cc, "driverMonitoringState": dm, "controlsState": SimpleNamespace(curvature=k_act)}
+    sm = {"carState": cs, "carControl": cc, "driverMonitoringState": dm, "kovaDriverMonitoring": dm, "controlsState": SimpleNamespace(curvature=k_act)}
     alc.update(sm, m, LCS.laneChangeStarting if i == 0 else LCS.off, 0.0)
     if i == 0:
       alc.begin_return()

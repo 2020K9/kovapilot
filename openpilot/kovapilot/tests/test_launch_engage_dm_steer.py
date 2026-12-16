@@ -11,7 +11,7 @@
 """
 import pytest
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.tests.test_auto_engage import _runtime
 from openpilot.kovapilot.tests.test_launch_engage import _status, _stop_in_drive
 from openpilot.selfdrive.selfdrived.state import State
@@ -22,7 +22,9 @@ DM = log.DriverMonitoringState
 
 
 def _dm(runtime, **fields):
+  reason = fields.pop("disableReason", "none")  # kova_up10_1215 5부 B: our off reason is in kovaDriverMonitoring
   runtime.sd.sm["driverMonitoringState"] = DM.new_message(**fields)
+  runtime.sd.sm["kovaDriverMonitoring"] = custom.KovaDriverMonitoring.new_message(disableReason=reason)
 
 
 def _steer_events(runtime):

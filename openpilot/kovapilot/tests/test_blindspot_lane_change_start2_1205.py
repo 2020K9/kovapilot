@@ -39,7 +39,7 @@ import pytest
 
 from opendbc.car.structs import car
 from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.lateral.auto_lane_change import (MODE_AUTO, MODE_NUDGE, RETURN_FEEDBACK_KD, RETURN_FEEDBACK_KP,
                                                          AutoLaneChange, AutoState, LaneChangeDirection, ReturnPath,
@@ -210,7 +210,7 @@ def closed(v, y0, yd0, k0, hand, seconds, rear_fast=False, hand_deg=0.5, lag=0.0
   dm = SimpleNamespace(disableReason=0, alertLevel=0)
   y, psi, k_act, last = y0, yd0 / v, k0, k0
   alc.started(LCD.left)
-  sm = {"carState": cs, "carControl": cc, "driverMonitoringState": dm, "controlsState": SimpleNamespace(curvature=k_act)}
+  sm = {"carState": cs, "carControl": cc, "driverMonitoringState": dm, "kovaDriverMonitoring": dm, "controlsState": SimpleNamespace(curvature=k_act)}
   for _ in range(16 if rear_fast else 6):  # the lane change going on (driver_pushes needs 0.2 s without the driver's hands)
     alc.update(sm, lanes(y, psi), LCS.laneChangeStarting, 0.9)
     if rear_fast:
@@ -519,7 +519,8 @@ class SpeedScene:
         "modelV2": no_model_leads(log.ModelDataV2(action={"desiredAcceleration": self.model_accel},
                                    laneLines=[{"x": LINE_X, "y": y} for y in lines],
                                    orientationRate={"t": [0.0, 1.0, 2.0, 3.0, 4.0], "x": [0.0] * 5, "y": [0.0] * 5, "z": [0.0] * 5},
-                                   meta={"laneChangeState": state, "laneChangeDirection": direction, "kovaAutoLaneChange": auto})),
+                                   meta={"laneChangeState": state, "laneChangeDirection": direction})),
+        "kovaModelMeta": custom.KovaModelMeta(kovaAutoLaneChange=auto),  # kova_up10_1215 5부 B: our modelV2.meta fields
         "carState": car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=self.cruise / KPH, leftBlinker=True,
                                  rightBlinker=False, leftBlindspot=bsm, blindspotFresh=True, cruiseState={"enabled": True},
                                  sideCells=sc),

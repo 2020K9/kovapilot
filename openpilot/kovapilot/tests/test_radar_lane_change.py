@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.lateral import auto_lane_change as alc_mod
 from openpilot.kovapilot.lateral.auto_lane_change import (BLINDSPOT_CLEAR_TIME, BLINDSPOT_CLEAR_TIME_NO_RADAR, DRIVER_PUSH_HOLD_TIME,
@@ -19,6 +19,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 LEFT_LANE_Y = LANE_WIDTH  # radar yRel (left positive) of the left lane centre for a car at its lane centre
 RIGHT_LANE_Y = -LANE_WIDTH
 
@@ -50,7 +51,7 @@ class RadarDrive:
                               leftBlindspot=False, rightBlindspot=False, blindspotFresh=bsm, brakePressed=False,
                               cruiseState=SimpleNamespace(available=True))
     self.cc = SimpleNamespace(enabled=True, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.points = []
     self.radar_errors = {}
     self.send_radar = True
@@ -63,7 +64,7 @@ class RadarDrive:
 
   def step(self, n=1):
     for _ in range(n):
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       if self.send_radar:
         sm["radarTracks"] = tracks(self.points, **self.radar_errors)
       self.alc.update(sm, model(self.offset), self.dh.lane_change_state, self.lane_change_prob)
@@ -277,7 +278,8 @@ def test_radar_car_without_objects_is_unchanged(seed, monkeypatch):
     out = []
     for cs, lat, prob, engaged, offset in rows:
       sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat), "radarTracks": tracks([]),
-            "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+            "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+            "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
       alc.update(sm, model(offset), dh.lane_change_state, prob)
       dh.update(cs, lat, prob, alc)
       alc.publish_state(dh.lane_change_state)
@@ -297,7 +299,7 @@ def test_alert_helper():
 
 
 def test_wiring():
-  meta = log.ModelDataV2.new_message().meta
+  meta = custom.KovaModelMeta.new_message()  # kova_up10_1215 5부 B: our modelV2.meta fields are kovaModelMeta's
   assert meta.kovaLaneChangeBlocked is False
   src = open(importlib.util.find_spec("openpilot.selfdrive.modeld.modeld").origin).read()
   # kova_up10_1215 5부: modeld's own services and lane change parts are in its addon (kovapilot/addon/modeld.py)
@@ -305,7 +307,8 @@ def test_wiring():
   assert "\"lateralDelay\"] + kova.KOVA_SERVICES)" in src
   src += addon
   # kovaNavigation: steering.auto_blinker; kova_frontcell_1209: kovaLaneLine no longer (the lane line camera removed)
-  assert "KOVA_SERVICES = [\"selfdriveState\", \"radarTracks\", \"kovaNavigation\"]" in src
+  # kova_up10_1215 5부 B: + kovaSelfdriveState (NavBlinker) and kovaDriverMonitoring (AutoLaneChange's monitoring off reason)
+  assert 'KOVA_SERVICES = ["selfdriveState", "radarTracks", "kovaNavigation", "kovaSelfdriveState", "kovaDriverMonitoring"]' in src
   assert "kovaTurnSignal = NB.update(sm, now_ns, DH.lane_change_state, DH.lane_change_direction)" in src
   assert "kovaLaneChangeBlocked = ALC.lane_change_blocked(DH.lane_change_state, DH.lane_change_direction)" in src
   src = open(importlib.util.find_spec("openpilot.kovapilot.addon.selfdrived").origin).read()  # kova_up10_1215 3부: its lane change events

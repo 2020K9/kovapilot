@@ -22,7 +22,7 @@ import pytest
 from opendbc.car.tesla.tests.test_gen2_layout import gen1_fingerprint, get_params, merge
 from opendbc.car.tesla.tests.test_tesla_hw45_steer_pause_1211 import CLEAR, hw45_CP
 from opendbc.car.tesla.values import CAR
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config import setting_conditions as sc
 from openpilot.kovapilot.config.kova_params import bundled_setting, load_bundled_catalog
@@ -60,7 +60,8 @@ def run_full(rows, alc):
   for cs, lat, prob, engaged, offset in rows:
     m = model_ahead(offset)
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none)}
     alc.update(sm, m, dh.lane_change_state, prob)
     dh.update(cs, lat, prob, alc)
     state = alc.publish_state(dh.lane_change_state)
@@ -118,7 +119,7 @@ class TDrive(Drive):
   def step(self, n=1):
     for _ in range(n):
       m = model_ahead(self.offset)
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       if self.personality is not None:
         sm["selfdriveState"] = SimpleNamespace(personality=self.personality)
       self.alc.update(sm, m, self.dh.lane_change_state, self.lane_change_prob)
@@ -581,7 +582,8 @@ def test_tesla_automatic_in_a_random_world_starts_only_by_the_rules(seed):
       clear[i] = clear[i] + 1 if cs.blindspotFresh and not occupied else 0
     before = dh.lane_change_state
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none)}
     alc.update(sm, model_ahead(offset), dh.lane_change_state, prob)
     dh.update(cs, lat, prob, alc)
     if dh.lane_change_state == LCS.laneChangeStarting and before == LCS.preLaneChange:

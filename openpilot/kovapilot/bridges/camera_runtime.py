@@ -309,7 +309,7 @@ class CameraRuntime:
     if not event.valid or event.which() != CAMERA_EVENT_SERVICE:
       self.invalidate()
       return
-    batch = event.kovaCameraEvents
+    batch = event.kovaCameraEvents.events  # KOVA kova_up10_1215 5부 B: the list in the reserved struct
     if len(batch) > CAMERA_BATCH_LIMIT:
       self.invalidate()
       return

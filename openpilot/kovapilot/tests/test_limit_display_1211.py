@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import pytest
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.kovapilot.display import limit_hud
 from openpilot.kovapilot.longitudinal import limit_display as ld
@@ -76,10 +76,13 @@ def shown(CP, steps, *, sm=None, planner=None):
 
 # ---- the fields ---------------------------------------------------------------------------------------------------------------
 def test_new_fields_after_the_kova_fields():
-  ordinals = {f.name: f.ordinal.explicit for f in log.LongitudinalPlan.schema.node.struct.fields if f.ordinal.which() == "explicit"}
-  assert ordinals["kovaStoppedLeadBrake"] == 41 and ordinals["kovaLeadGo"] == 42
-  assert ordinals["kovaLimitTargetKph"] == 43 and ordinals["kovaLimitReason"] == 44
-  plan = log.LongitudinalPlan.new_message()
+  # kova_up10_1215 5부 B (janpoo 12/16 13:11:22 '1. B'): our four longitudinalPlan fields are kovaLongitudinalPlan's now (were @41~44 in the
+  # comma struct), in the same order; the comma struct has none of them
+  ordinals = {f.name: f.ordinal.explicit for f in custom.KovaLongitudinalPlan.schema.node.struct.fields if f.ordinal.which() == "explicit"}
+  assert ordinals["kovaStoppedLeadBrake"] == 0 and ordinals["kovaLeadGo"] == 1
+  assert ordinals["kovaLimitTargetKph"] == 2 and ordinals["kovaLimitReason"] == 3
+  assert not {"kovaStoppedLeadBrake", "kovaLeadGo", "kovaLimitTargetKph", "kovaLimitReason"} & set(log.LongitudinalPlan.schema.fieldnames)
+  plan = custom.KovaLongitudinalPlan.new_message()
   assert plan.kovaLimitTargetKph == 0 and plan.kovaLimitReason == ld.NONE
 
 
@@ -246,7 +249,8 @@ def test_plan_and_other_fields_as_before(CP):
 
 
 def test_planner_only_calls_it():
-  source = inspect.getsource(lp.LongitudinalPlanner)
+  # kova_up10_1215 5부 B: published in the planner addon (kovaLongitudinalPlan, kovapilot/addon/longitudinal_planner.py)
+  source = inspect.getsource(lp.LongitudinalPlanner) + inspect.getsource(lp.PlannerAddon._kova_plan_message)
   assert source.count("self.kova_limit_display") == 3  # made, updated, published
   update = inspect.getsource(lp.LongitudinalPlanner.update)
   assert update.index("self.kova_limit_display.update(") > update.index("self.v_desired_filter.x = self.v_desired_filter.x + self.dt")
@@ -254,9 +258,9 @@ def test_planner_only_calls_it():
 
 # ---- the screens ----------------------------------------------------------------------------------------------------------------
 def ui(kph, reason, *, metric=True, started=True, set_kph=100.0):
-  plan = log.LongitudinalPlan.new_message(kovaLimitTargetKph=kph, kovaLimitReason=reason)
+  plan = custom.KovaLongitudinalPlan.new_message(kovaLimitTargetKph=kph, kovaLimitReason=reason)  # kova_up10_1215 5부 B: kovaLongitudinalPlan
   return SimpleNamespace(started=started, is_metric=metric, received_since_started=lambda name: True,
-                         sm={"longitudinalPlan": plan, "carState": car.CarState.new_message(vCruiseCluster=set_kph)})
+                         sm={"kovaLongitudinalPlan": plan, "carState": car.CarState.new_message(vCruiseCluster=set_kph)})
 
 
 def drawn(draw, state):

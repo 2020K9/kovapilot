@@ -34,7 +34,8 @@ def ink(x: float, y: float, width: float, size: float) -> rl.Rectangle:
 class LimitHud:
   def shown(self, ui_state) -> tuple[str, int] | None:
     """(number in the screen's unit, reason) of the last longitudinalPlan while onroad, else None."""
-    plan = ui_state.sm['longitudinalPlan'] if ui_state.started and ui_state.received_since_started('longitudinalPlan') else None
+    # KOVA kova_up10_1215 5부 B: our two fields are in kovaLongitudinalPlan (sent just before longitudinalPlan)
+    plan = ui_state.sm['kovaLongitudinalPlan'] if ui_state.started and ui_state.received_since_started('kovaLongitudinalPlan') else None
     if plan is None or plan.kovaLimitReason not in REASONS or not 0 < plan.kovaLimitTargetKph < 255:
       return None
     return str(round(plan.kovaLimitTargetKph * (1.0 if ui_state.is_metric else 0.621371))), plan.kovaLimitReason

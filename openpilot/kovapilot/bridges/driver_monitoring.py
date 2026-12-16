@@ -1,18 +1,23 @@
-from openpilot.cereal import log
+from openpilot.cereal import custom
 import openpilot.cereal.messaging as messaging
 
 from openpilot.kovapilot.config.driver_monitoring import DriverMonitoringDisableReason
 
 
+# KOVA kova_up10_1215 5부 B: the reason is in kovaDriverMonitoring (custom.KovaDriverMonitoring), sent just before driverMonitoringState
+DisableReason = custom.KovaDriverMonitoring.DisableReason
 _CEREAL_DISABLE_REASON = {
-  DriverMonitoringDisableReason.NONE: log.DriverMonitoringState.DisableReason.none,
-  DriverMonitoringDisableReason.SESSION: log.DriverMonitoringState.DisableReason.session,
-  DriverMonitoringDisableReason.BUILD_CONFIG: log.DriverMonitoringState.DisableReason.buildConfig,
+  DriverMonitoringDisableReason.NONE: DisableReason.none,
+  DriverMonitoringDisableReason.SESSION: DisableReason.session,
+  DriverMonitoringDisableReason.BUILD_CONFIG: DisableReason.buildConfig,
 }
 
 
-def set_disable_reason(packet, reason: DriverMonitoringDisableReason) -> None:
-  packet.driverMonitoringState.disableReason = _CEREAL_DISABLE_REASON[reason]
+def reason_packet(reason: DriverMonitoringDisableReason, valid: bool = True):
+  """kovaDriverMonitoring for this driverMonitoringState (made and sent just before it)."""
+  packet = messaging.new_message("kovaDriverMonitoring", valid=valid)
+  packet.kovaDriverMonitoring.disableReason = _CEREAL_DISABLE_REASON[reason]
+  return packet
 
 
 def disabled_state_packet(reason: DriverMonitoringDisableReason, rhd: bool, valid: bool = True):
@@ -21,7 +26,6 @@ def disabled_state_packet(reason: DriverMonitoringDisableReason, rhd: bool, vali
 
   packet = messaging.new_message("driverMonitoringState", valid=valid)
   state = packet.driverMonitoringState
-  state.disableReason = _CEREAL_DISABLE_REASON[reason]
   state.lockout = False
   state.lockoutCount = 0
   state.lockoutMinutesRemaining = 0
@@ -48,5 +52,6 @@ def disabled_state_packet(reason: DriverMonitoringDisableReason, rhd: bool, vali
 
 
 def monitoring_is_disabled(sm) -> bool:
+  """A fresh driverMonitoringState whose kovaDriverMonitoring (sent just before it) says our monitoring is off."""
   return (sm.all_checks(["driverMonitoringState"]) and
-          sm["driverMonitoringState"].disableReason != log.DriverMonitoringState.DisableReason.none)
+          sm["kovaDriverMonitoring"].disableReason != DisableReason.none)

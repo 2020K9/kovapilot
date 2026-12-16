@@ -570,9 +570,10 @@ def test_update_modeld_with_a_model_message_and_meta():
   for _ in range(60):
     out = lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
   assert out > 0.
-  lcn.publish(msg.modelV2.meta)
-  assert msg.modelV2.meta.kovaLaneCentering == custom.KovaLaneCentering.active
-  assert msg.modelV2.meta.kovaLaneCenteringAccel == pytest.approx(lcn.accel, rel=1e-6)
+  kmeta = custom.KovaModelMeta.new_message()  # kova_up10_1215 5부 B: our meta fields are in kovaModelMeta
+  lcn.publish(kmeta)
+  assert kmeta.kovaLaneCentering == custom.KovaLaneCentering.active
+  assert kmeta.kovaLaneCenteringAccel == pytest.approx(lcn.accel, rel=1e-6)
   # each modeld condition
   for why, args in (("lane change", (_sm(), _cs(), log.LaneChangeState.preLaneChange, _ALC())),
                     ("returning", (_sm(), _cs(), log.LaneChangeState.off, _ALC(returning=True))),
@@ -589,12 +590,13 @@ def test_update_modeld_with_a_model_message_and_meta():
   lcn = LaneCentering(setting=1)
   for _ in range(60):
     lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
-  msg.modelV2.meta.kovaTurnSignal = custom.KovaTurnSignal.left
-  outs = [lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6) for _ in range(12)]
+  # kova_up10_1215 5부 B: modeld's kovaModelMeta carries the navigation turn signal (was modelV2.meta.kovaTurnSignal)
+  kmeta = custom.KovaModelMeta.new_message(kovaTurnSignal=custom.KovaTurnSignal.left)
+  outs = [lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6, kmeta) for _ in range(12)]
   assert outs[-1] == 0. and lcn.reason == "nav_turn_signal"
-  msg.modelV2.meta.kovaTurnSignal = custom.KovaTurnSignal.none
+  kmeta.kovaTurnSignal = custom.KovaTurnSignal.none
   msg.modelV2.meta.desireState = [0.7, 0., 0., 0.3, 0., 0., 0., 0.]
-  lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6)
+  lcn.update_modeld(_sm(), msg.modelV2, _cs(), log.LaneChangeState.off, _ALC(), 70. / 3.6, kmeta)
   assert lcn.reason == "desire"
 
 
@@ -610,12 +612,12 @@ def test_modeld_order_and_return_overwrite():
   # kova_up10_1215 5부: modeld calls its lane change parts in kovapilot/addon/modeld.py - the order read through both, modeld first
   src = (ROOT / "selfdrive/modeld/modeld.py").read_text() + (ROOT / "kovapilot/addon/modeld.py").read_text()
   a = src.index("prev_action = action\n")
-  b = src.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)")
+  b = src.index("centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego, kova_meta)")
   c = src.index("if centering != 0.0:\n      modelv2_send.modelV2.action.desiredCurvature = corrected_curvature(action.desiredCurvature, centering)")
   d = src.index("return_curvature = ALC.return_curvature(modelv2_send.modelV2, v_ego, last_curvature)")
   e = src.index("if return_curvature is not None:\n      modelv2_send.modelV2.action.desiredCurvature = return_curvature")
   f = src.index("DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)")
-  g = src.index("modelv2_send.modelV2.meta.kovaTurnSignal = NB.update(")
+  g = src.index("kova_meta.kovaTurnSignal = NB.update(")  # kova_up10_1215 5부 B: into kovaModelMeta
   assert a < f < g < b < c < d < e
   # kova_lcfix_1203: the lane change assist in a curve (AutoLaneChange.assist_curvature) is the third write, between the two
   assert src.count("modelv2_send.modelV2.action.desiredCurvature =") == 3
@@ -716,7 +718,12 @@ def _controls():
                      "selfdriveState": log.SelfdriveState.new_message(),
                      "kovaNavigation": None,
                      "modelV2": log.ModelDataV2.new_message(),
-                     "driverMonitoringState": log.DriverMonitoringState.new_message()})
+                     "driverMonitoringState": log.DriverMonitoringState.new_message(),
+                     # kova_up10_1215 5부 B: our fields of these four messages in their kova messages
+                     "kovaDriverMonitoring": custom.KovaDriverMonitoring.new_message(),
+                     "kovaSelfdriveState": custom.KovaSelfdriveState.new_message(),
+                     "kovaModelMeta": custom.KovaModelMeta.new_message(),
+                     "kovaLongitudinalPlan": custom.KovaLongitudinalPlan.new_message()})
   return c
 
 
@@ -734,7 +741,7 @@ def _icons(c, frames, probs=BOTH, lat_active=True, centering="off"):
   from openpilot.cereal import log
   model = c.sm["modelV2"]
   model.laneLineProbs = list(probs)
-  model.meta.kovaLaneCentering = centering
+  c.sm["kovaModelMeta"].kovaLaneCentering = centering  # kova_up10_1215 5부 B: our meta fields are in kovaModelMeta
   out = []
   for _ in range(frames):
     c.pm.reset_mock()
@@ -860,9 +867,10 @@ def test_setting_in_the_catalog():
 
 def test_log_fields():
   from openpilot.cereal import messaging
-  msg = messaging.new_message('modelV2')
-  msg.modelV2.meta.kovaLaneCentering = "fading"
-  msg.modelV2.meta.kovaLaneCenteringAccel = -0.12
-  assert msg.modelV2.meta.kovaLaneCentering == custom.KovaLaneCentering.fading
+  # kova_up10_1215 5부 B: our lane centering fields are kovaModelMeta's (were modelV2.meta)
+  msg = messaging.new_message('kovaModelMeta')
+  msg.kovaModelMeta.kovaLaneCentering = "fading"
+  msg.kovaModelMeta.kovaLaneCenteringAccel = -0.12
+  assert msg.kovaModelMeta.kovaLaneCentering == custom.KovaLaneCentering.fading
   for value, name in lc.STATE_NAMES.items():
     assert getattr(custom.KovaLaneCentering, name) == value, name

@@ -1,7 +1,7 @@
 import pytest
 
-from openpilot.cereal import log
-from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, monitoring_is_disabled
+from openpilot.cereal import custom
+from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, monitoring_is_disabled, reason_packet
 from openpilot.kovapilot.config.driver_monitoring import (DriverMonitoringConfig, DriverMonitoringDisableReason,
                                                           disable_reason)
 from openpilot.kovapilot.engagement.dm_cancel_gesture import CancelPressSequence
@@ -26,7 +26,8 @@ class FakeSubMaster:
     return self.valid
 
   def __getitem__(self, service):
-    assert service == "driverMonitoringState"
+    # kova_up10_1215 5부 B: the reason is read from kovaDriverMonitoring, the freshness from driverMonitoringState
+    assert service in ("driverMonitoringState", "kovaDriverMonitoring")
     return self.state
 
 
@@ -118,7 +119,8 @@ def test_disabled_state_packet_is_neutral(reason):
   packet = disabled_state_packet(reason, rhd=False)
   state = packet.driverMonitoringState
   assert packet.valid
-  assert state.disableReason != log.DriverMonitoringState.DisableReason.none
+  # kova_up10_1215 5부 B: the reason goes in kovaDriverMonitoring, sent just before this packet
+  assert reason_packet(reason).kovaDriverMonitoring.disableReason != custom.KovaDriverMonitoring.DisableReason.none
   assert str(state.alertLevel) == "none"
   assert not state.lockout
   assert not state.noResponseForceDecel
@@ -127,7 +129,7 @@ def test_disabled_state_packet_is_neutral(reason):
 
 
 def test_monitoring_is_disabled_requires_valid_fresh_state():
-  reason = log.DriverMonitoringState.DisableReason.session
+  reason = custom.KovaDriverMonitoring.DisableReason.session
   assert monitoring_is_disabled(FakeSubMaster(reason))
   assert not monitoring_is_disabled(FakeSubMaster(reason, valid=False))
-  assert not monitoring_is_disabled(FakeSubMaster(log.DriverMonitoringState.DisableReason.none))
+  assert not monitoring_is_disabled(FakeSubMaster(custom.KovaDriverMonitoring.DisableReason.none))

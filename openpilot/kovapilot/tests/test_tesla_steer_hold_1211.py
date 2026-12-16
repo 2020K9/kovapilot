@@ -17,7 +17,7 @@ import pytest
 
 from opendbc.car import structs
 from opendbc.car.tesla.tests.test_tesla_hw45_steer_pause_1211 import CLEAR
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.steer_yield import steer_yield_alert, steer_yield_frames
 from openpilot.kovapilot.hud.lane_display import lane_change_available
@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import LANE_CHANGE_START_TIM
 
 OP = Path(__file__).resolve().parents[2]
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 Row = namedtuple("Row", "state direction desire pause hold car_pause types shown disengage")
 
 
@@ -54,7 +55,7 @@ class HoldLane:
     self.alc = AutoLaneChange(self.car.h.CI.CP, mode=mode)
     self.dh = DesireHelper()
     self.cc = SimpleNamespace(enabled=True, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.lane_change_prob = 0.0
     self.meta_hold = False
     self.yf, self.lat_prev = 0, True
@@ -77,7 +78,7 @@ class HoldLane:
         self.steps.append((bool(cs.kovaSteerPause), steer_yield_alert(self.yf)))
         shown = shown or self.steps[-1][1]
       before = self.dh.lane_change_state
-      sm = {"carState": cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       self.alc.update(sm, model(), self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(cs, self.cc.latActive, self.lane_change_prob, self.alc)
       self.meta_hold = bool(self.alc.steer_hold)  # modelV2.meta.kovaSteerHold
@@ -110,17 +111,20 @@ class HoldLane:
 
 
 def test_fields_and_wiring():
-  assert log.ModelDataV2.MetaData.schema.fields["kovaSteerHold"].proto.ordinal.explicit == 18
+  # kova_up10_1215 5부 B: kovaModelMeta's (was ModelDataV2.MetaData @18)
+  assert custom.KovaModelMeta.schema.fields["kovaSteerHold"].proto.ordinal.explicit == 8
+  assert "kovaSteerHold" not in log.ModelDataV2.MetaData.schema.fieldnames
   assert structs.CarControl.schema.fields["kovaSteerHold"].proto.ordinal.explicit == 25
   assert STEER_HOLD_END_PROB == 0.02 and LANE_CHANGE_START_TIME == 0.5 and LANE_CHANGE_TIME_MAX == 10.0
   # kova_up10_1215 5부: the meta fields are in modeld's addon (kovapilot/addon/modeld.py), after its DH.update - read modeld first
   modeld = (OP / "selfdrive/modeld/modeld.py").read_text() + (OP / "kovapilot/addon/modeld.py").read_text()
   assert modeld.index("DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)") < \
-    modeld.index("modelv2_send.modelV2.meta.kovaSteerHold = bool(getattr(ALC, \"steer_hold\", False))")
+    modeld.index("kova_meta.kovaSteerHold = bool(getattr(ALC, \"steer_hold\", False))")  # kova_up10_1215 5부 B: kovaModelMeta's
   controlsd = (OP / "selfdrive/controls/controlsd.py").read_text()
   addon = (OP / "kovapilot/addon/controlsd.py").read_text()  # kova_up10_1215 3부: the block and latActive moved there
   alive = addon.index("    if self.sm.alive['modelV2']:\n      # KOVA kova_adrvhold2_1209")
-  wire = addon.index("      CC.kovaSteerHold = CC.latActive and bool(getattr(model_v2.meta, \"kovaSteerHold\", False))")
+  # kova_up10_1215 5부 B: controlsd reads it from kovaModelMeta (sent by modeld just before modelV2)
+  wire = addon.index("      CC.kovaSteerHold = CC.latActive and bool(getattr(kova_meta, \"kovaSteerHold\", False))")
   assert alive < wire and controlsd.index("    self._kova_turn_signals(CC, model_v2)") < controlsd.index("    if not CC.latActive:\n      self.LaC.reset()")
   # the hold never makes latActive false (that would let the same turn signal start again, desire_helper prev_one_blinker)
   lat = addon[addon.index("  def _kova_lat_active"):addon.index("  def _kova_cc_flags")]

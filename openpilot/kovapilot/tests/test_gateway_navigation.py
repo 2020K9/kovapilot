@@ -58,16 +58,17 @@ def test_auto_lane_change_state_in_this_build_and_with_the_automatic_lane_change
   model = messaging.new_message("modelV2")
   model.modelV2.meta.laneChangeState = "preLaneChange"
   model.modelV2.meta.laneChangeDirection = "left"
+  kova = messaging.new_message("kovaModelMeta")  # kova_up10_1215 5부 B: kovaAutoLaneChange is kovaModelMeta's (sent with modelV2)
   car = messaging.new_message("carState")
   car.carState.leftBlindspot = True
-  state = auto_lane_change_fields(model.modelV2, car.carState, 2)["autoLaneChange"]
+  state = auto_lane_change_fields(model.modelV2, car.carState, 2, kova.kovaModelMeta)["autoLaneChange"]
   assert state["setting"] == "on" and state["laneChange"] == "preLaneChange" and state["direction"] == "left"
   assert state["mode"] == "auto"
   assert state["blindSpotLeft"] is True and state["blindSpotRight"] is False
   assert state["auto"] == "none" and state["blindSpotFresh"] is False
-  model.modelV2.meta.kovaAutoLaneChange = "pending"
+  kova.kovaModelMeta.kovaAutoLaneChange = "pending"
   car.carState.blindspotFresh = True
-  state = auto_lane_change_fields(model.modelV2, car.carState, 2)["autoLaneChange"]
+  state = auto_lane_change_fields(model.modelV2, car.carState, 2, kova.kovaModelMeta)["autoLaneChange"]
   assert (state["auto"], state["blindSpotFresh"]) == ("pending", True)
   # 1 (on steering input): the old on / off field says off, the mode says nudge
   modes = [auto_lane_change_fields(model.modelV2, car.carState, v)["autoLaneChange"]["mode"] for v in (0, 1, 2)]
@@ -126,6 +127,7 @@ def test_edge_lane_state_reaches_kovalink():
   model = messaging.new_message("modelV2")
   model.modelV2.meta.laneChangeState = "preLaneChange"
   model.modelV2.meta.laneChangeDirection = "left"
-  model.modelV2.meta.kovaAutoLaneChange = "edgeLane"
-  state = auto_lane_change_fields(model.modelV2, None, 2)["autoLaneChange"]
+  kova = messaging.new_message("kovaModelMeta")  # kova_up10_1215 5부 B: kovaModelMeta
+  kova.kovaModelMeta.kovaAutoLaneChange = "edgeLane"
+  state = auto_lane_change_fields(model.modelV2, None, 2, kova.kovaModelMeta)["autoLaneChange"]
   assert (state["auto"], state["laneChange"], state["direction"]) == ("edgeLane", "preLaneChange", "left")

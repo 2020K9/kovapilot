@@ -25,7 +25,7 @@ from opendbc.car.interfaces import ACCEL_MIN
 from opendbc.car.structs import car
 
 from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
-from openpilot.cereal import log, messaging
+from openpilot.cereal import custom, log, messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.gateway import radar_objects as ro
 from openpilot.kovapilot.lateral import auto_lane_change as alc
@@ -256,7 +256,9 @@ def plan(lead, v_ego, engaged=True, frames=3):
     pm = MagicMock()
     planner.publish(sm, pm)
     msg = pm.send.call_args.args[1].longitudinalPlan
-    out.append((float(planner.output_a_target), bool(planner.fcw), bool(msg.kovaStoppedLeadBrake), bool(msg.fcw)))
+    # kova_up10_1215 5부 B: the flag is kovaLongitudinalPlan's, sent just before
+    kova = next(c.args[1] for c in pm.send.call_args_list if c.args[0] == "kovaLongitudinalPlan").kovaLongitudinalPlan
+    out.append((float(planner.output_a_target), bool(planner.fcw), bool(kova.kovaStoppedLeadBrake), bool(msg.fcw)))
   return out
 
 
@@ -295,7 +297,10 @@ def controls_cc(plan_flag, override=False, enabled=True):
   CS = car.CarState.new_message(gearShifter="drive", vEgo=20.0, vCruise=80.0)
   events = [SimpleNamespace(overrideLongitudinal=True)] if override else []
   sm = {"carState": CS, "vehicleParameters": lp, "modelV2": model, "selfdriveState": ss, "onroadEvents": events,
-        "longitudinalPlan": SimpleNamespace(aTarget=-3.5, shouldStop=False, kovaStoppedLeadBrake=plan_flag),
+        # kova_up10_1215 5부 B: our fields of selfdriveState, modelV2 and longitudinalPlan in their kova messages
+        "kovaSelfdriveState": custom.KovaSelfdriveState.new_message(), "kovaModelMeta": custom.KovaModelMeta.new_message(),
+        "kovaLongitudinalPlan": SimpleNamespace(kovaStoppedLeadBrake=plan_flag),
+        "longitudinalPlan": SimpleNamespace(aTarget=-3.5, shouldStop=False),
         "lateralDelay": SimpleNamespace(lateralDelay=0.1), "lateralManeuverPlan": None}
   c.sm = MagicMock()
   c.sm.__getitem__.side_effect = sm.__getitem__

@@ -143,7 +143,7 @@ def _optional(reader, name: str):
     return None
 
 
-def auto_lane_change_fields(model, car, setting: int | None) -> dict:
+def auto_lane_change_fields(model, car, setting: int | None, kova_meta=None) -> dict:
   """autoLaneChange: the setting, the lane change and the blind-spot state, "unknown" where this build has none."""
   try:
     state = {"setting": LEGACY_SETTING.get(setting, "unknown"), "mode": MODES.get(setting, "unknown")}
@@ -153,7 +153,7 @@ def auto_lane_change_fields(model, car, setting: int | None) -> dict:
       state["laneChange"] = lane if lane in LANE_CHANGE_STATES else "unknown"
       direction = str(meta.laneChangeDirection)
       state["direction"] = direction if direction in ("left", "right") else "none"
-      auto = _optional(meta, "kovaAutoLaneChange")
+      auto = _optional(meta if kova_meta is None else kova_meta, "kovaAutoLaneChange")  # KOVA kova_up10_1215 5부 B: kovaModelMeta
       state["auto"] = str(auto) if auto is not None and str(auto) in AUTO_STATES else "unknown"
     else:
       state.update(laneChange="unknown", direction="none", auto="unknown")

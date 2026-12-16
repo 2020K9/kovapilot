@@ -13,7 +13,7 @@ from opendbc.car.structs import car
 
 import openpilot.kovapilot.bridges.launch_runtime as lr
 from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.launch_runtime import LaunchRuntime, model_end_speed
 from openpilot.kovapilot.config.personality_weights import LAUNCH_PROFILE
@@ -525,8 +525,9 @@ def test_without_lead_go_the_profile_is_as_before():
 
 
 def test_published_field_events_and_alerts():
-  assert log.LongitudinalPlan.schema.fields["kovaLeadGo"].proto.ordinal.explicit == 42
-  assert str(log.LongitudinalPlan.schema.fields["kovaLeadGo"].proto.slot.type.which()) == "uint8"
+  # kova_up10_1215 5부 B: kovaLongitudinalPlan's (was LongitudinalPlan @42)
+  assert custom.KovaLongitudinalPlan.schema.fields["kovaLeadGo"].proto.ordinal.explicit == 1
+  assert str(custom.KovaLongitudinalPlan.schema.fields["kovaLeadGo"].proto.slot.type.which()) == "uint8"
   assert EN.schema.enumerants["kovaLeadDeparted"] == 113 and EN.schema.enumerants["kovaLeadGo"] == 114
   for name, text in ((EN.kovaLeadDeparted, "Lead Car Departed"), (EN.kovaLeadGo, "Departing After Lead Car")):
     alert = EVENTS[name][ET.WARNING]
@@ -544,7 +545,7 @@ def test_published_field_events_and_alerts():
   sm = Inputs(planner_inputs())
   sm.logMonoTime = {"modelV2": 0}
   planner.publish(sm, SimpleNamespace(send=lambda name, msg: sent.append(msg)))
-  assert sent[0].longitudinalPlan.kovaLeadGo == 2
+  assert sent[0].kovaLongitudinalPlan.kovaLeadGo == 2  # kova_up10_1215 5부 B: sent first, just before longitudinalPlan
   assert k > 0
 
 
@@ -567,7 +568,7 @@ def test_selfdrived_alerts_once_as_the_state_changes():
   src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text() + (OP / "kovapilot/addon/selfdrived.py").read_text()  # kova_up10_1215 3부
   events_src = src[src.index("  def update_events(self, CS):"):src.index("  def update_dashcam_hold(self, CS)")]
   assert "lead_go_event(self.lead_go_prev, lead_go)" in events_src
-  assert "lead_go = self.sm['longitudinalPlan'].kovaLeadGo" in events_src
+  assert "lead_go = self.sm['kovaLongitudinalPlan'].kovaLeadGo" in events_src  # kova_up10_1215 5부 B
 
 
 def test_runtime_passes_the_model_path():

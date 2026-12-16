@@ -25,7 +25,8 @@ import numpy as np
 import openpilot.cereal.messaging as messaging
 from openpilot.cereal import log
 from opendbc.car.structs import car
-from openpilot.cereal.messaging import PubMaster, SubMaster
+from openpilot.cereal.messaging import PubMaster
+from openpilot.kovapilot.addon.submaster import SubMaster  # KOVA kova_up10_1215 5부 B: ours read after theirs (the comma one + a loop)
 from openpilot.cereal.services import SERVICE_LIST
 from openpilot.cereal.visionipc import VisionStreamType
 from msgq.visionipc import VisionIpcClient, VisionBuf
@@ -333,7 +334,7 @@ def main(demo=False):
   config_realtime_process(7, 54)
 
   # messaging
-  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry"] + (["chestnutGpuState"] if CHESTNUT else [])
+  pub_socks = ["modelV2", "drivingModelData", "cameraOdometry"] + (["chestnutGpuState"] if CHESTNUT else []) + kova.KOVA_PUBS  # KOVA
   pm = PubMaster(pub_socks)
   sm = SubMaster(["deviceState", "carState", "narrowRoadCameraState", "extrinsicsCalibration", "driverMonitoringState",
                   "carControl", "controlsState", "lateralDelay"] + kova.KOVA_SERVICES)  # KOVA
@@ -476,6 +477,7 @@ def main(demo=False):
     model_execution_time = mt2 - mt1
 
     if model_output is not None:
+      kova_meta_send = kova.new_meta()  # KOVA kova_up10_1215 5부 B: kovaModelMeta, made and sent just before modelV2
       modelv2_send = messaging.new_message('modelV2')
       drivingdata_send = messaging.new_message('drivingModelData')
       posenet_send = messaging.new_message('cameraOdometry')
@@ -497,12 +499,14 @@ def main(demo=False):
       DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)
       modelv2_send.modelV2.meta.laneChangeState = DH.lane_change_state
       modelv2_send.modelV2.meta.laneChangeDirection = DH.lane_change_direction
-      kova.lane_change_meta(sm, modelv2_send, DH, ALC, NB, now_ns)  # KOVA
-      prev_action = kova_curvature.update(sm, modelv2_send, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, model.chestnut,
-                                          kova_models)  # KOVA
+      kova.lane_change_meta(sm, kova_meta_send.kovaModelMeta, DH, ALC, NB, now_ns)  # KOVA
+      prev_action = kova_curvature.update(sm, modelv2_send, kova_meta_send.kovaModelMeta, DH, ALC, LCN, driver_cs, v_ego, action,
+                                          prev_action, model.chestnut, kova_models)  # KOVA
 
       fill_driving_model_data(drivingdata_send, modelv2_send)
       fill_pose_msg(posenet_send, model_output, meta_main.frame_id, vipc_dropped_frames, meta_main.timestamp_eof, extrinsics_calibration_seen)
+      kova_meta_send.valid = modelv2_send.valid  # KOVA
+      pm.send('kovaModelMeta', kova_meta_send)  # KOVA
       pm.send('modelV2', modelv2_send)
       pm.send('drivingModelData', drivingdata_send)
       pm.send('cameraOdometry', posenet_send)

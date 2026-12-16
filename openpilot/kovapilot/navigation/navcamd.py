@@ -490,9 +490,11 @@ def _guide(guide, distance_m: float) -> dict:
 
 
 def camera_message(events: list[dict]):
-  message = messaging.new_message(CAMERA_EVENT_SERVICE, len(events), valid=True)
+  # KOVA kova_up10_1215 5부 B: the list is the events field of the reserved struct custom.KovaCameraEvents (Event kovaCameraEvents @111)
+  message = messaging.new_message(CAMERA_EVENT_SERVICE, valid=True)
+  batch = message.kovaCameraEvents.init("events", len(events))
   for index, event in enumerate(events):
-    message.kovaCameraEvents[index] = event
+    batch[index] = event
   return message
 
 

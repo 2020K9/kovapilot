@@ -8,7 +8,7 @@ from opendbc.car.hyundai.values import HyundaiFlags
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.kovapilot.config import auto_engage_settings
 from openpilot.kovapilot.config.kova_params import AUTO_CRUISE_KEY
@@ -123,6 +123,7 @@ def _ioniq9_runtime(monkeypatch, tmp_path, *, requested=True, pedal=True, flags=
     pandaStates=[log.PandaState.new_message(safetyModel="hyundaiCanfd", safetyParam=1, controlsAllowed=True,
                                             alternativeExperience=alt)],
     driverMonitoringState=log.DriverMonitoringState.new_message(),
+    kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
     longitudinalPlan=log.LongitudinalPlan.new_message(),
     carControl=car.CarControl.new_message(),
     modelV2=log.ModelDataV2.new_message(),

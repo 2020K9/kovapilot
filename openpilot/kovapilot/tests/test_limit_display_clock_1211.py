@@ -63,8 +63,10 @@ class Feed:
     cs.carState.vEgo, cs.carState.vCruiseCluster, cs.carState.vCruise = 20.0, self.set_kph, self.set_kph
     _put(msgs, "carState", cs)
     lp = messaging.new_message("longitudinalPlan")
-    lp.longitudinalPlan.kovaLimitTargetKph, lp.longitudinalPlan.kovaLimitReason = self.limit
     _put(msgs, "longitudinalPlan", lp)
+    klp = messaging.new_message("kovaLongitudinalPlan")  # kova_up10_1215 5부 B: the limit display's two fields are there
+    klp.kovaLongitudinalPlan.kovaLimitTargetKph, klp.kovaLongitudinalPlan.kovaLimitReason = self.limit
+    _put(msgs, "kovaLongitudinalPlan", klp)
     if self.route:
       nav = messaging.new_message("navInstruction")
       nav.navInstruction.maneuverDistance, nav.navInstruction.maneuverModifier = 350.0, "left"
@@ -140,10 +142,10 @@ def test_driving_page_no_box_the_set_speed_shadow_same_words_and_place(monkeypat
     monkeypatch.setattr(limit_hud.rl, name, record(name))
   monkeypatch.setattr(limit_hud, "measure_text_cached", lambda font, text, size: SimpleNamespace(x=len(text) * size / 2))
   monkeypatch.setattr(limit_hud.gui_app, "font", lambda weight=None: None)
-  plan = messaging.new_message("longitudinalPlan").longitudinalPlan
+  plan = messaging.new_message("kovaLongitudinalPlan").kovaLongitudinalPlan  # kova_up10_1215 5부 B: kovaLongitudinalPlan
   plan.kovaLimitTargetKph, plan.kovaLimitReason = 30, ld.CAMERA
   state = SimpleNamespace(started=True, is_metric=True, received_since_started=lambda name: True,
-                          sm={"longitudinalPlan": plan, "carState": messaging.new_message("carState").carState})
+                          sm={"kovaLongitudinalPlan": plan, "carState": messaging.new_message("carState").carState})
   state.sm["carState"].vCruiseCluster = 100.0
   boxes = limit_hud.LimitHud().draw_mici(rl.Rectangle(72, 0, 464, 240), state)
   x, y = 72 + 17 + 3 * 112 / 2 + 8, 6  # right of the set speed "100" (x 17, size 112), as kova_limithudimpl_1211

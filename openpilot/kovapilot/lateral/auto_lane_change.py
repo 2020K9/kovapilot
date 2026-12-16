@@ -318,7 +318,7 @@ MODE_DEFAULT = MODE_NUDGE  # the catalog default, also when the store cannot be 
 AutoState = custom.KovaAutoLaneChange
 LaneChangeDirection = log.LaneChangeDirection
 LaneChangeState = log.LaneChangeState
-DmDisableReason = log.DriverMonitoringState.DisableReason
+DmDisableReason = custom.KovaDriverMonitoring.DisableReason
 
 AUTO_LANE_CHANGE_MIN_SPEED = 30 * CV.KPH_TO_MS  # one constant, to be tuned after car tests
 # s the blind spot must have been clear. 1.0 s until 2026-11-29; 2.0 s as carrot (desire_helper update_obstacles
@@ -1111,11 +1111,12 @@ def side_lane_clear(reports) -> tuple[bool, str]:
   return True, "clear"
 
 
-def lane_change_blocked_alert(CS, meta) -> bool:
-  """selfdrived laneChangeBlocked during preLaneChange: the stock blind-spot check, or the side radar (modeld)."""
+def lane_change_blocked_alert(CS, meta, kova_meta=None) -> bool:
+  """selfdrived laneChangeBlocked during preLaneChange: the stock blind-spot check, or the side radar (modeld, kovaModelMeta)."""
   direction = meta.laneChangeDirection
   return bool((CS.leftBlindspot and direction == LaneChangeDirection.left) or
-              (CS.rightBlindspot and direction == LaneChangeDirection.right) or meta.kovaLaneChangeBlocked)
+              (CS.rightBlindspot and direction == LaneChangeDirection.right) or
+              (meta if kova_meta is None else kova_meta).kovaLaneChangeBlocked)
 
 
 def lane_centre_offset(model) -> float | None:
@@ -1480,7 +1481,8 @@ class AutoLaneChange:
     self.main_on = bool(CS.cruiseState.available)
     self.start_delay = personality_value(LANE_CHANGE_START_DELAY_S, current_personality(sm))
     dm = sm["driverMonitoringState"]
-    self.dm_ok = dm.disableReason != DmDisableReason.none or dm.alertLevel == log.DriverMonitoringState.AlertLevel.none
+    # KOVA kova_up10_1215 5부 B: the off reason from kovaDriverMonitoring (sent just before driverMonitoringState)
+    self.dm_ok = sm["kovaDriverMonitoring"].disableReason != DmDisableReason.none or dm.alertLevel == log.DriverMonitoringState.AlertLevel.none
     for source in self.sources:
       if source is self.blindspot or source is self.rear_cells or source is self.front_cells:  # KOVA kova_frontcell_1209
         source.update(CS)

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from opendbc.car.hyundai.values import HyundaiFlags
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.hud.lane_display import lane_change_available
@@ -25,6 +25,7 @@ from openpilot.kovapilot.tests.kova_flags_compat_1210 import kova_spas
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 LANE_WIDTH = 3.6
 X = np.linspace(0.0, 100.0, 33)
 
@@ -68,7 +69,7 @@ class Drive:
                               leftBlindspot=False, rightBlindspot=False, blindspotFresh=bsm, brakePressed=False,
                               cruiseState=SimpleNamespace(available=True))
     self.cc = SimpleNamespace(enabled=True, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.offset = 0.0  # car position right of the current lane centre
     self.lane_change_prob = 0.0
     self.states = []
@@ -79,7 +80,7 @@ class Drive:
   def step(self, n=1):
     for _ in range(n):
       m = model(self.offset, left_lane=self.left_lane)
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       if self.radar:
         sm["radarTracks"] = no_tracks()
       self.alc.update(sm, m, self.dh.lane_change_state, self.lane_change_prob)
@@ -418,7 +419,8 @@ def test_alerts():
 
   def text(state, direction=LCD.left):
     meta = SimpleNamespace(kovaAutoLaneChange=state, laneChangeDirection=direction)
-    alert = auto_lane_change_alert(None, None, {"modelV2": SimpleNamespace(meta=meta)}, True, 0, None)
+    # kova_up10_1215 5부 B: kovaAutoLaneChange is read from kovaModelMeta, the direction from modelV2.meta
+    alert = auto_lane_change_alert(None, None, {"modelV2": SimpleNamespace(meta=meta), "kovaModelMeta": meta}, True, 0, None)
     return alert.alert_text_1, alert.alert_text_2, alert.audible_alert
   assert text(AutoState.pending) == ("Changing Lanes Left Automatically", "", log.SelfdriveState.AudibleAlert.none)
   assert text(AutoState.waiting, LCD.right)[0] == "Waiting for Right Lane to Clear"
@@ -435,9 +437,9 @@ def test_nudge_direction_still_works_during_auto():
 
 
 @pytest.mark.parametrize("disabled,level,starts", [
-  (DM.DisableReason.session, DM.AlertLevel.two, True),  # decision 5: monitoring turned off
-  (DM.DisableReason.none, DM.AlertLevel.none, True),
-  (DM.DisableReason.none, DM.AlertLevel.one, False),  # monitoring on and warning
+  (KDM.DisableReason.session, DM.AlertLevel.two, True),  # decision 5: monitoring turned off
+  (KDM.DisableReason.none, DM.AlertLevel.none, True),
+  (KDM.DisableReason.none, DM.AlertLevel.one, False),  # monitoring on and warning
 ])
 def test_driver_monitoring(disabled, level, starts):
   d = Drive()
@@ -494,7 +496,7 @@ def test_no_side_lane_waits():
   d.alc.model_lane.seen_frames = [0, 0]
   for _ in range(40):
     m = model(0.0, left_lane=False)
-    sm = {"carState": d.cs, "carControl": d.cc, "driverMonitoringState": d.dm}
+    sm = {"carState": d.cs, "carControl": d.cc, "driverMonitoringState": d.dm, "kovaDriverMonitoring": d.dm}
     d.alc.update(sm, m, d.dh.lane_change_state)
     d.dh.update(d.cs, True, 0.0, d.alc)
   assert d.dh.lane_change_state == LCS.preLaneChange
@@ -534,7 +536,8 @@ def run_sequence(rows, alc, check=True):
   for cs, lat, prob, engaged, offset in rows:
     if alc is not None:
       sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-            "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+            "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+            "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
       alc.update(sm, model(offset), dh.lane_change_state, prob)
     dh.update(cs, lat, prob, alc)
     state = alc.publish_state(dh.lane_change_state) if alc is not None else None
@@ -589,7 +592,8 @@ def test_lane_change_icon_matches_the_start():
       prev = LCS.off
       for cs, lat, prob, engaged, offset in rows:
         sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-              "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+              "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+              "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
         alc.update(sm, model(offset), dh.lane_change_state, prob)
         dh.update(cs, lat, prob, alc)
         icon = {side: lane_change_available(alc, cs, side) for side in (LCD.left, LCD.right)}
@@ -616,7 +620,8 @@ def test_radar_source_without_data_changes_nothing(seed):
   dh_a, dh_b = DesireHelper(), DesireHelper()
   for cs, lat, prob, engaged, offset in rows:
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
     for a, dh in ((with_radar, dh_a), (without, dh_b)):
       a.update(sm, model(offset), dh.lane_change_state, prob)
       dh.update(cs, lat, prob, a)

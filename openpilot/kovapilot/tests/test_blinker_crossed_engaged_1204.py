@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.config.personality_weights import LANE_CHANGE_START_DELAY_S
 from openpilot.kovapilot.lateral.auto_lane_change import (BLINDSPOT_CLEAR_TIME, CROSSED_JUMP, CROSSED_PAST, MODE_AUTO,
@@ -29,6 +29,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 P = log.LongitudinalPersonality
 KPH = 1 / 3.6
 START_DELAY = LANE_CHANGE_START_DELAY_S[P.standard]
@@ -73,7 +74,7 @@ class World:
                               leftBlindspot=False, rightBlindspot=False, blindspotFresh=True, brakePressed=False,
                               cruiseState=SimpleNamespace(available=True))
     self.cc = SimpleNamespace(enabled=engaged, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.sd = SimpleNamespace(personality=P.standard)
     self.offset = 0.0
     self.lane = 0
@@ -90,7 +91,7 @@ class World:
 
   def step(self, n=1):
     for _ in range(n):
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks(),
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks(),
             "selfdriveState": self.sd}
       self.alc.update(sm, self.model(), self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(self.cs, self.cc.latActive, self.lane_change_prob, self.alc)
@@ -507,7 +508,8 @@ def _lockstep(rows, mode):
   first = None
   for i, (cs, lat, prob, engaged, offset) in enumerate(rows):
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=KDM.DisableReason.none)}
     o = offset
     ys = [(-1.5 * LANE_WIDTH - o), (-0.5 * LANE_WIDTH - o), (0.5 * LANE_WIDTH - o), (1.5 * LANE_WIDTH - o)]
     m = SimpleNamespace(laneLines=[lane(y) for y in ys], laneLineProbs=[0.9] * 4, roadEdges=[lane(ys[0] - 0.5), lane(ys[3] + 0.5)])

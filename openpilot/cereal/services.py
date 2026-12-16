@@ -54,6 +54,11 @@ _services: dict[str, tuple] = {
   "gpsLocation": (True, 1., 1),
   "navInstruction": (True, 1., 10),
   "navRoute": (True, 0.),
+  # KOVA kova_up10_1215 5부 B (janpoo 12/16 13:11:22 '1. B'): our fields that were in these four messages, sent just before each (same rate and qlog decimation)
+  "kovaSelfdriveState": (True, 100., 10),  # selfdrived, with selfdriveState
+  "kovaModelMeta": (True, 20.),  # modeld, with modelV2 (rlog only, as modelV2)
+  "kovaLongitudinalPlan": (True, 20., 10),  # plannerd, with longitudinalPlan
+  "kovaDriverMonitoring": (True, 20., 10),  # dmonitoringd, with driverMonitoringState
   "kovaCameraEvents": (True, 0.),
   "kovaNavigation": (True, 5.),
   "kovaLaneLine": (True, 2.5),  # KOVA kovalaned, rlog only (no qlog decimation, as kovaNavigation)

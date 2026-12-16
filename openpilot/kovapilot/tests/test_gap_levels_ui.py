@@ -19,6 +19,7 @@ def fake_texture(name, width, height, keep_aspect_ratio=False):
 
 def draw(*, started, personality, levels=None, param_levels=3, now=100.0):
   sm = {"selfdriveState": SimpleNamespace(personality=SimpleNamespace(raw=personality), personalityLevels=levels or 0)}
+  sm["kovaSelfdriveState"] = sm["selfdriveState"]  # kova_up10_1215 5부 B: personalityLevels is in kovaSelfdriveState
   # KOVA kova_up10_1215 5부: started = this drive's selfdriveState received (the bars read the remembered level before it, #39466)
   fake_ui = SimpleNamespace(sm=sm, started=started, personality_param=personality, personality_levels_param=param_levels,
                             received_since_started=lambda service: True)

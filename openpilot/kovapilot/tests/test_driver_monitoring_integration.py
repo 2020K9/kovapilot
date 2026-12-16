@@ -3,8 +3,8 @@ from pathlib import Path
 from opendbc.car.structs import car
 import pytest
 
-from openpilot.cereal import log
-from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, monitoring_is_disabled
+from openpilot.cereal import custom
+from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, monitoring_is_disabled, reason_packet
 from openpilot.kovapilot.config.driver_monitoring import (DRIVER_MONITORING_CONFIG, DriverMonitoringDisableReason,
                                                           disable_reason)
 from openpilot.kovapilot.config.parked_setting import stopped_in_park
@@ -25,17 +25,18 @@ class MemoryParams:
 
 
 class DriverMonitoringSubMaster:
-  def __init__(self, state, valid=True):
+  def __init__(self, state, valid=True, kova=None):
     self.state = state
     self.valid = valid
+    self.kova = kova  # kova_up10_1215 5부 B: kovaDriverMonitoring (our off reason)
 
   def all_checks(self, services):
     assert services == ["driverMonitoringState"]
     return self.valid
 
   def __getitem__(self, service):
-    assert service == "driverMonitoringState"
-    return self.state
+    assert service in ("driverMonitoringState", "kovaDriverMonitoring")
+    return self.kova if service == "kovaDriverMonitoring" else self.state
 
 
 def context(timestamp: float, *, enabled=False, valid=True, parked=True, reason=DriverMonitoringDisableReason.NONE):
@@ -77,11 +78,12 @@ def test_parked_disengaged_three_press_flow_stops_only_model_and_publishes_neutr
 
   packet = disabled_state_packet(reason, rhd=False)
   state = packet.driverMonitoringState
-  assert state.disableReason == log.DriverMonitoringState.DisableReason.session
+  kova = reason_packet(reason).kovaDriverMonitoring  # kova_up10_1215 5부 B: the reason sent just before the packet
+  assert kova.disableReason == custom.KovaDriverMonitoring.DisableReason.session
   assert str(state.alertLevel) == "none"
   assert not state.lockout
   assert not state.noResponseForceDecel
-  assert monitoring_is_disabled(DriverMonitoringSubMaster(state))
+  assert monitoring_is_disabled(DriverMonitoringSubMaster(state, kova=kova))
 
 
 @pytest.mark.parametrize("kwargs", [{"enabled": True}, {"valid": False}, {"parked": False}])

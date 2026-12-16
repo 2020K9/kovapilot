@@ -273,15 +273,15 @@ def test_the_end_of_the_lane_change_ends_it():
 
 def test_controlsd_lights_that_side_and_marks_the_hold():
   src = (REPO / "openpilot/kovapilot/addon/controlsd.py").read_text()
-  start = src.index("      kova_turn_signal = model_v2.meta.kovaTurnSignal\n")
+  start = src.index("      kova_turn_signal = kova_meta.kovaTurnSignal\n")  # kova_up10_1215 5부 B: kovaModelMeta
   end = src.index("\n", src.index("      CC.kovaTurnSignalHold = ", start)) + 1
   block = textwrap.dedent(src[start:end])
   for value, expected in (("none", (False, False, False)), ("left", (True, False, False)), ("right", (False, True, False)),
                           ("leftHold", (True, False, True)), ("rightHold", (False, True, True))):
-    model_v2 = log.ModelDataV2.new_message()
-    model_v2.meta.kovaTurnSignal = value
+    kova_meta = custom.KovaModelMeta.new_message()
+    kova_meta.kovaTurnSignal = value
     CC = car.CarControl.new_message()
-    exec(block, {"log": log, "custom": custom, "model_v2": model_v2.as_reader(), "CC": CC})  # kova_up10_1215 3부: custom.KovaTurnSignal
+    exec(block, {"log": log, "custom": custom, "kova_meta": kova_meta.as_reader(), "CC": CC})  # kova_up10_1215 3부: custom.KovaTurnSignal
     assert (CC.kovaLeftTurnSignal, CC.kovaRightTurnSignal, CC.kovaTurnSignalHold) == expected, value
 
 

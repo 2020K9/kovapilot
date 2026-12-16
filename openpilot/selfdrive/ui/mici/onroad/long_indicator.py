@@ -127,7 +127,7 @@ class LongIndicator(Widget):
     live = ui_state.started and ui_state.received_since_started('selfdriveState')  # KOVA kova_up10_1215 5부: #39466 (was: ui_state.started)
     if live:
       personality = sm['selfdriveState'].personality.raw
-      levels = 4 if sm['selfdriveState'].personalityLevels == 4 else 3
+      levels = 4 if sm['kovaSelfdriveState'].personalityLevels == 4 else 3  # KOVA kova_up10_1215 5부 B: sent just before selfdriveState
     else:
       personality, levels = ui_state.personality_param, ui_state.personality_levels_param
     personality = clamp_personality(personality, levels)

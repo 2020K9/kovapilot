@@ -297,7 +297,7 @@ class BrakeWorld(World):
         elif start:
           self.cc.enabled = True
       self.cc.latActive = self.cc.enabled or self.lat_waiting
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks(),
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks(),
             "selfdriveState": self.sd}
       self.alc.update(sm, model(self.offset, left_lane=self.left_lane), self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(self.cs, self.cc.latActive, self.lane_change_prob, self.alc)

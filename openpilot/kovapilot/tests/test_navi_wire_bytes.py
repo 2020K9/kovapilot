@@ -47,10 +47,13 @@ BEFORE = {  # sha256 at 1ad25bb21 (capnp_*: the logged bytes until kova_navlanef
   "capnp_legacy": "5dfd7e24e46f0480810de50724ef00f882920578c2cc9b7471551fa0d64d2dce",
 }
 # logged kovaNavigation from kova_sectionavgimpl_1213 on: sha256, and the length at 1ad25bb21 (the same bytes at 4104947c1)
+# kova_up10_1215 5부 B (janpoo 12/16 13:11:22 '1. B'): the event moved from Event @155 to the fork's reserved @112 - one byte (the
+# union discriminant) differs, the length and every kovaNavigation byte the same; the old schema (kovapilot/tools/old_cereal) still
+# gives the pins of before (ffc0ff7f… / 4cdcfb8d… / dea8aa43…, p5/s/navi_bytes_check.py)
 LOGGED = {
-  "capnp_v2": "ffc0ff7fa553b22af804570fb8bc5c658da734dd2fc7f31d3a7e85d36954f052",
-  "capnp_none": "4cdcfb8dc1710026103819c37db263fa287c88a0a31a7c57663f0b4f84948448",
-  "capnp_legacy": "dea8aa4303a5e219cd5b027892911d3422df800d766a977632804f25bc48428a",
+  "capnp_v2": "835c2b70e065588626b51c198de4ca8eea1e95fb14de41bf2fb31c9d8ff5e4b4",
+  "capnp_none": "cd60cf9c594e82fd29fad7ed898fe493205d2083cdcab1e2b206b2328c0c7638",
+  "capnp_legacy": "8d305f03b4bef47b9e7ac345573d2d6ed50f5eafe4dde2d321b0e94d42fce2fa",
 }
 BEFORE_LENGTH = {"capnp_v2": 296, "capnp_none": 96, "capnp_legacy": 96}
 LANE_PICTURE_BYTES = 32  # one data word (laneDistanceM) and three list pointers

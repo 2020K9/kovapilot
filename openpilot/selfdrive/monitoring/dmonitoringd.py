@@ -4,7 +4,8 @@ import time
 import openpilot.cereal.messaging as messaging
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_DMON, Ratekeeper, config_realtime_process
-from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, set_disable_reason
+from openpilot.kovapilot.bridges.driver_monitoring import disabled_state_packet, reason_packet
+from openpilot.kovapilot.addon import submaster as kova_msgs  # KOVA kova_up10_1215 5부 B: our messages read after theirs
 from openpilot.kovapilot.config.driver_monitoring import (DRIVER_MONITORING_CONFIG, SESSION_DISABLED_PARAM,
                                                           DriverMonitoringDisableReason, disable_reason)
 from openpilot.kovapilot.config.parked_setting import parked_for_settings, stopped_in_park
@@ -21,10 +22,13 @@ def dmonitoringd_thread():
   config_realtime_process([0, 1, 2, 3], 5)
 
   params = Params()
-  pm = messaging.PubMaster(['driverMonitoringState'])
+  pm = messaging.PubMaster(['kovaDriverMonitoring', 'driverMonitoringState'])  # KOVA kova_up10_1215 5부 B: our reason just before it
   # KOVA kova_dmfix_1208 (janpoo 12/08 17:08 'A'): wake on each model result like stock (a 20 Hz clock dropped one when the two lined up).
   # KOVA kova_dmfix_1208 (janpoo 12/08 17:08 'A'): 순정처럼 모델 결과가 오면 깨어남 — 20 Hz 시계는 박자가 겹칠 때 결과 하나를 흘렸음.
-  sm = messaging.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2'], poll='driverStateV2')
+  # KOVA kova_up10_1215 5부 B: kovaSelfdriveState (always-on lateral engaged, policy.py), not in the validity checks (its selfdriveState is)
+  sm = kova_msgs.SubMaster(['driverStateV2', 'extrinsicsCalibration', 'carState', 'selfdriveState', 'modelV2', 'kovaSelfdriveState'],
+                           poll='driverStateV2', ignore_alive=['kovaSelfdriveState'], ignore_avg_freq=['kovaSelfdriveState'],
+                           ignore_valid=['kovaSelfdriveState'])
   car_state_sock = messaging.sub_sock('carState', conflate=False)
   car_control_sock = messaging.sub_sock('carControl', conflate=False)
 
@@ -92,7 +96,9 @@ def dmonitoringd_thread():
     if reason != DriverMonitoringDisableReason.NONE:
       if rk is None:
         rk = Ratekeeper(1 / DT_DMON, print_delay_threshold=None)
+      kova_dat = reason_packet(reason, valid=True)  # KOVA
       dat = disabled_state_packet(reason, params.get_bool("IsRhdDetected"), valid=True)
+      pm.send('kovaDriverMonitoring', kova_dat)  # KOVA
       pm.send('driverMonitoringState', dat)
       rk.keep_time()
       continue
@@ -108,8 +114,9 @@ def dmonitoringd_thread():
       DM.run_step(sm, demo=demo_mode)
 
     # publish
+    kova_dat = reason_packet(DriverMonitoringDisableReason.NONE, valid=valid)  # KOVA
     dat = DM.get_state_packet(valid=valid)
-    set_disable_reason(dat, DriverMonitoringDisableReason.NONE)
+    pm.send('kovaDriverMonitoring', kova_dat)  # KOVA
     pm.send('driverMonitoringState', dat)
 
     # save rhd virtual toggle every 5 mins

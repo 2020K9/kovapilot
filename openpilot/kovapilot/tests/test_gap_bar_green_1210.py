@@ -108,6 +108,7 @@ class Drive:
         sm.frame += 1
         sm.msgs["selfdriveState"] = SimpleNamespace(state=state, enabled=enabled, personality=SimpleNamespace(raw=self.personality),
                                                     personalityLevels=self.levels)
+        sm.msgs["kovaSelfdriveState"] = sm.msgs["selfdriveState"]  # kova_up10_1215 5부 B: personalityLevels is in kovaSelfdriveState
         sm.msgs["carControl"] = SimpleNamespace(latActive=enabled)
         sm.msgs["longitudinalPlan"] = SimpleNamespace(hasLead=self.has_lead)
         sm.msgs["radarState"] = SimpleNamespace(leadTwo=SimpleNamespace(present=False))

@@ -19,10 +19,19 @@ Source = log.LongitudinalPlan.LongitudinalPlanSource
 needs_cluster_schema = pytest.mark.skipif(not vc.cluster_schema_present(), reason="opendbc HUDControl has no VW MEB cluster fields")
 
 
+class Plan:
+  """kova_up10_1215 5부 B: the comma plan fields and ours (kovaLongitudinalPlan) read as one plan, as the cluster takes them."""
+  def __init__(self, stock, kova):
+    self.stock, self.kova = stock, kova
+
+  def __getattr__(self, name):
+    return getattr(self.kova if name.startswith("kova") else self.stock, name)
+
+
 def plan(reason=NONE, target=0, source=Source.cruise, has_lead=False):
-  p = log.LongitudinalPlan.new_message()
-  p.kovaLimitReason, p.kovaLimitTargetKph, p.longitudinalPlanSource, p.hasLead = reason, target, source, has_lead
-  return p
+  p, k = log.LongitudinalPlan.new_message(), custom.KovaLongitudinalPlan.new_message()
+  k.kovaLimitReason, k.kovaLimitTargetKph, p.longitudinalPlanSource, p.hasLead = reason, target, source, has_lead
+  return Plan(p, k)
 
 
 def radar(d_rel=0., status=False):

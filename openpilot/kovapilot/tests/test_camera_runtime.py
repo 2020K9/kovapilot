@@ -34,8 +34,9 @@ def planner_inputs(**car_state):
 
 
 def camera_event(seq, distance, *, state="present", verified=True, road_match=True, valid=True):
-  event = messaging.new_message(CAMERA_EVENT_SERVICE, 1, valid=valid, logMonoTime=seq * 100_000_000)
-  event.kovaCameraEvents[0] = {
+  event = messaging.new_message(CAMERA_EVENT_SERVICE, valid=valid, logMonoTime=seq * 100_000_000)
+  event.kovaCameraEvents.init("events", 1)  # kova_up10_1215 5부 B: the list is its events field
+  event.kovaCameraEvents.events[0] = {
     "source": "test", "session": "a", "eventId": "one", "sequence": seq,
     "observedMonoTime": event.logMonoTime, "state": state, "roadMatch": road_match,
     "verifiedSinglePoint": verified, "distanceM": distance, "targetMps": 15.0,
@@ -137,8 +138,9 @@ class TestCameraPlanner(unittest.TestCase):
 
 
 def sourced_event(seq, distance, source, *, target=16.7):
-  event = messaging.new_message(CAMERA_EVENT_SERVICE, 1, valid=True, logMonoTime=seq * 100_000_000)
-  event.kovaCameraEvents[0] = {
+  event = messaging.new_message(CAMERA_EVENT_SERVICE, valid=True, logMonoTime=seq * 100_000_000)
+  event.kovaCameraEvents.init("events", 1)  # kova_up10_1215 5부 B: the list is its events field
+  event.kovaCameraEvents.events[0] = {
     "source": source, "session": "a", "eventId": "one", "sequence": seq,
     "observedMonoTime": event.logMonoTime, "state": "present", "roadMatch": True,
     "verifiedSinglePoint": True, "distanceM": distance, "targetMps": target,

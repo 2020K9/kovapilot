@@ -8,7 +8,7 @@ openpilot engaged. Whatever the automatic cruise preference, the gear, the longi
 (brake, doors, belt, speed, MAIN) does not count. Latched for the ignition session, shown again at the next one.
 """
 from opendbc.car.structs import car
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.auto_engage_runtime import READY_SERVICES, CommaStartUp
 from openpilot.kovapilot.gateway.telemetry import road_scene
 from openpilot.kovapilot.tests.test_auto_engage import _runtime
@@ -146,12 +146,13 @@ def test_link_road_scene_preparing():
     pass
 
   sm = Sample(carState=car.CarState.new_message(vEgo=0.0, gearShifter="park"),
-              selfdriveState=log.SelfdriveState.new_message(enabled=False, kovaPreparing=True))
+              selfdriveState=log.SelfdriveState.new_message(enabled=False),
+              kovaSelfdriveState=custom.KovaSelfdriveState.new_message(kovaPreparing=True))  # kova_up10_1215 5부 B
   sm.valid = {"carState": True, "selfdriveState": True, "modelV2": False, "kovaNavigation": False}
   sm.alive = dict(sm.valid)
   sm.logMonoTime = dict.fromkeys(sm.valid, 1_000_000_000)
   assert road_scene(sm, 1_000_000_001)["preparing"] is True
-  sm["selfdriveState"] = log.SelfdriveState.new_message(enabled=False)
+  sm["kovaSelfdriveState"] = custom.KovaSelfdriveState.new_message()  # kova_up10_1215 5부 B: not preparing
   assert "preparing" not in road_scene(sm, 1_000_000_001)
   # stale selfdriveState: the app keeps its default (not preparing)
   sm.valid["selfdriveState"] = False

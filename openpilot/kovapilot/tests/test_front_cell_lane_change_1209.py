@@ -329,7 +329,7 @@ class EdgeDrive(NavDrive):
       self.now += FRAME_NS
       m = model(self.offset, left_lane=self.left_lane)
       line = SimpleNamespace(valid=True, leftType=0, rightType=0, leftDashedCount=5, rightDashedCount=5)
-      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaNavigation": self.nav,
+      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "kovaNavigation": self.nav,
                "kovaLaneLine": line}, {"kovaNavigation": self.now, "kovaLaneLine": self.now})
       if self.radar:
         sm["radarTracks"] = no_tracks()

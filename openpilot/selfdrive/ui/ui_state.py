@@ -73,6 +73,10 @@ class UIState:
         "managerState",
         "selfdriveState",
         "longitudinalPlan",
+        # KOVA kova_up10_1215 5부 B: our fields of selfdriveState, longitudinalPlan and driverMonitoringState, each sent just before it
+        "kovaSelfdriveState",
+        "kovaLongitudinalPlan",
+        "kovaDriverMonitoring",
         "gpsLocationExternal",
         "gpsLocation",
         "navInstruction",
@@ -152,7 +156,7 @@ class UIState:
   @property
   def personality_levels(self) -> int:
     """Distance levels of this car: four once it reported its own cruise gap level 4, else three."""
-    if self.started and self.sm["selfdriveState"].personalityLevels == FOUR_GAP_LEVELS:
+    if self.started and self.sm["kovaSelfdriveState"].personalityLevels == FOUR_GAP_LEVELS:  # KOVA
       return FOUR_GAP_LEVELS
     return self.personality_levels_param
 

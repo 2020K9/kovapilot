@@ -848,19 +848,6 @@ struct SelfdriveState {
   # configurable driving settings
   personality @11 :LongitudinalPersonality;
 
-  # KOVA always-on lateral (steering.always_on): engaged once requested, active while it may steer
-  alwaysOnLateralEngaged @14 :Bool;
-  alwaysOnLateralActive @15 :Bool;
-  # KOVA: the driver turned the steering off with the LFA button, also while cruise is engaged (cruise then drives without
-  # steering), until the next LFA press (janpoo 11/29 22:06)
-  alwaysOnLateralDriverOff @17 :Bool;
-  # KOVA: comma is getting ready after ignition, until it can engage (kovapilot bridges/auto_engage_runtime.py
-  # CommaStartUp, janpoo 11/30 08:45); the link shows it
-  kovaPreparing @18 :Bool;
-
-  # KOVA distance button levels: 3, or 4 once the car reported its own cruise gap level 4 (carState.pcmCruiseGap)
-  personalityLevels @16 :UInt8;
-
   enum AudibleAlert {
     none @0;
 
@@ -1159,24 +1146,6 @@ struct ModelDataV2 {
     hardBrakePredicted @7 :Bool;
     laneChangeState @8 :LaneChangeState;
     laneChangeDirection @9 :LaneChangeDirection;
-    kovaAutoLaneChange @10 :Custom.KovaAutoLaneChange;
-    kovaLaneChangeBlocked @11 :Bool;  # KOVA: the side radar blocks this lane change (preLaneChange), laneChangeBlocked alert
-    # KOVA: a lane change to that side would be allowed now (cluster lane line and lane change icon, kovapilot/hud/lane_display.py)
-    kovaLaneChangeAvailableLeft @12 :Bool;
-    kovaLaneChangeAvailableRight @13 :Bool;
-    # KOVA: openpilot lights the turn signal on that side (steering.auto_blinker); controlsd passes it in CarControl
-    kovaTurnSignal @14 :Custom.KovaTurnSignal;
-    # KOVA steering.lane_centering: its state and the lateral acceleration it adds to desiredCurvature (m/s^2, + right)
-    kovaLaneCentering @15 :Custom.KovaLaneCentering;
-    kovaLaneCenteringAccel @16 :Float32;
-    # KOVA steering.lane_camera_nav_edge (kovapilot/vision/lane_camera.py rule R, kova_laneguardfix_1203): the automatic
-    # lane change met the navigation outermost-lane block of the blinker side this frame while rule R held there
-    kovaLaneCameraRelease @17 :Custom.KovaLaneCameraRelease;
-    # KOVA kova_teslasoftovimpl_1211 4차 (janpoo 12/11 20:09:26 'A', 글 1580904340313481348): openpilot does not take the wheel back
-    # after the driver ended a lane change against it during the Tesla steering pause, until the model ends that lane change
-    # (kovapilot AutoLaneChange.steer_hold); controlsd passes it in CarControl.kovaSteerHold. False on every other car.
-    # KOVA kova_teslasoftovimpl_1211 4차: 붙듦(② 뒤 모델이 차선 변경을 끝낼 때까지 다시 안 잡음) — 다른 차는 늘 거짓.
-    kovaSteerHold @18 :Bool;
 
 
     deprecated :group {
@@ -1296,23 +1265,6 @@ struct LongitudinalPlan @0xe00b5b3eba12876c {
   shouldStop @37: Bool;
   allowThrottle @38: Bool;
   allowBrake @39: Bool;
-  # KOVA kova_stopaeb2_1206 (janpoo 12/05 23:49:19, E1): braking for a standing or slow lead that the stock camera SCC object and
-  # the driving model both see and that needs 2.5 m/s^2 or more to stop 2 m before it (kovapilot/longitudinal/stopped_scc_lead.py):
-  # fcw is set and ACCEL_MIN is a candidate; controlsd sets carControl.kovaStoppedLeadBrake with longActive
-  kovaStoppedLeadBrake @41 :Bool;
-  # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): standing behind a lead that left (3 m beyond where it stood, 1 m/s,
-  # 0.25 s) while the model says stop (kovapilot/longitudinal/launch_profile.py LeadGoState): 0 none, 1 the model path 10 s ahead does
-  # not go, the alert only, 2 following the lead off without the model candidate (also while it comes back over 0.5 s); selfdrived
-  # alerts once as it changes to 1 or 2. KOVA: 0 없음·1 앞차 출발 알림만·2 앞차 따라 출발 중(되돌림 포함).
-  kovaLeadGo @42 :UInt8;
-  # KOVA kova_limithudimpl_1211 (janpoo 12/11 08:15:59 '4.제한 기간 동안 화면에 B로 표시', 09:13:08 '3. A'): while a deceleration
-  # target or the road speed limit holds the comma target under the set speed (kovapilot/longitudinal/limit_display.py): that
-  # target, whole km/h (0 none), and its reason: 0 none, 1 speed camera, 2 section, 3 speed bump, 4 road limit, 5 curve,
-  # 6 navigation turn. Only the comma screen reads them (kovapilot/display/limit_hud.py). KOVA: 제한 동안 콤마 화면 목표·까닭.
-  # kova_limitexactimpl_1214: for a speed camera, section or speed bump the cluster number (the cap / the set speed's wheel / cluster
-  # ratio, as the set speed on the screen); a curve or navigation turn the wheel speed as before. KOVA: 카메라·구간·방지턱은 계기판 숫자.
-  kovaLimitTargetKph @43 :UInt8;
-  kovaLimitReason @44 :UInt8;
 
 
   solverExecutionTime @35 :Float32;
@@ -2283,15 +2235,6 @@ struct DriverMonitoringState {
 
   visionPolicyState @9 :VisionPolicyState;
   wheeltouchPolicyState @10 :WheeltouchPolicyState;
-  # KOVA kova_up10_1215 (decision 2 = move ours): @16 is comma lockoutUntilRestart (ad0171a72) and @17 sleepAlert1Count since
-  # 1.0, so ours moved to @18. Old master-jh rlogs keep it at @16 (tools: read old @16 as disableReason). KOVA: @16 → @18.
-  disableReason @18 :DisableReason;
-
-  enum DisableReason {
-    none @0;
-    session @1;
-    buildConfig @2;
-  }
 
   enum AlertLevel {
     # ordinal must match the name to prevent bugs
@@ -2729,14 +2672,17 @@ struct Event {
     # DO change the name of the field and struct
     # DON'T change the ID (e.g. @107)
     # DON'T change which struct it points to
-    customReserved0 @107 :Custom.CustomReserved0;
-    customReserved1 @108 :Custom.CustomReserved1;
-    customReserved2 @109 :Custom.CustomReserved2;
-    customReserved3 @110 :Custom.CustomReserved3;
-    customReserved4 @111 :Custom.CustomReserved4;
-    customReserved5 @112 :Custom.CustomReserved5;
-    customReserved6 @113 :Custom.CustomReserved6;
-    customReserved7 @114 :Custom.CustomReserved7;
+    # KOVA kova_up10_1215 5부 B (janpoo 12/16 13:11:22 '1. B'): our messages in the fork's reserved events (cereal/README.md 'Custom forks'): our fields that were inside
+    # selfdriveState, modelV2.meta, longitudinalPlan and driverMonitoringState, sent with them; our four events that were at
+    # @154~157 (old logs: kovapilot/tools/migrate_kova_fields.py). KOVA: 우리 칸·이벤트는 포크용 빈자리로(옛 기록은 바꿔 읽는 도구).
+    kovaSelfdriveState @107 :Custom.KovaSelfdriveState;
+    kovaModelMeta @108 :Custom.KovaModelMeta;
+    kovaLongitudinalPlan @109 :Custom.KovaLongitudinalPlan;
+    kovaDriverMonitoring @110 :Custom.KovaDriverMonitoring;
+    kovaCameraEvents @111 :Custom.KovaCameraEvents;
+    kovaNavigation @112 :Custom.KovaNavigation;
+    kovaLaneLine @113 :Custom.KovaLaneLine;
+    kovaRoadLimitSync @114 :Custom.KovaRoadLimitSync;
     customReserved8 @115 :Custom.CustomReserved8;
     customReserved9 @116 :Custom.CustomReserved9;
     customReserved10 @136 :Custom.CustomReserved10;
@@ -2803,10 +2749,6 @@ struct Event {
     uploaderStateDEPRECATED @79 :UploaderState;
     navInstruction @82 :NavInstruction;
     navRoute @83 :NavRoute;
-    kovaCameraEvents @154 :List(Custom.KovaCameraEvent);
-    kovaNavigation @155 :Custom.KovaNavigation;
-    kovaLaneLine @156 :Custom.KovaLaneLine;
-    kovaRoadLimitSync @157 :Custom.KovaRoadLimitSync;
     navThumbnailDEPRECATED @84 :Thumbnail;
     gnssMeasurementsDEPRECATED @91 :GnssMeasurements;
     mapRenderStateDEPRECATED @105: MapRenderState;

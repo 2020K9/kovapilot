@@ -19,7 +19,7 @@ import pytest
 from opendbc.car.tesla.tests.test_gen2_layout import gen1_fingerprint, get_params
 from opendbc.car.tesla.tests.test_tesla_hw45_steer_pause_1211 import hw45_CP
 from opendbc.car.tesla.values import CAR
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.hud.lane_display import lane_change_available
 from openpilot.kovapilot.lateral.auto_lane_change import (ASSIST_RATE_DEG_S, MODE_AUTO, MODE_NUDGE, MODE_OFF, TESLA_NEAR_LINE,
@@ -46,7 +46,7 @@ class CurveDrive(Drive):
   def step(self, n=1):
     for _ in range(n):
       m = curved_model(self.offset, k=K, curvature=K)
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       self.alc.update(sm, m, self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(self.cs, self.cc.latActive, self.lane_change_prob, self.alc)
       self.alc.publish_state(self.dh.lane_change_state)
@@ -221,7 +221,8 @@ def run_curve(rows, alc, record=False):
   for cs, lat, prob, engaged, offset in rows:
     m = curved_model(offset, k=K, curvature=K)
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none)}
     alc.update(sm, m, dh.lane_change_state, prob)
     near, was = bool(getattr(alc, "tesla_near", False)), bool(alc.returning)
     dh.update(cs, lat, prob, alc)

@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from opendbc.car.tesla.tests.test_tesla_hw45_steer_pause_1211 import CLEAR, HANDS_ON_3, RESUME_UPDATES, Drive as TeslaDrive
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.steer_yield import (STEER_YIELD_ALERT_FRAMES, STEER_YIELD_ALERT_TIME, steer_yield_alert,
                                                      steer_yield_frames, without_empty_overrides)
@@ -41,6 +41,7 @@ from openpilot.system.ui.lib.multilang import TRANSLATIONS_DIR
 EN = log.OnroadEvent.EventName
 State = log.SelfdriveState.OpenpilotState
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 OP = Path(__file__).resolve().parents[2]
 TEXT = "Yielding Steering"
 KOREAN = "핸들 양보 중"
@@ -293,7 +294,7 @@ class TeslaLane:
     self.alc = AutoLaneChange(self.car.h.CI.CP, mode=mode) if alc else None
     self.dh = DesireHelper()
     self.cc = SimpleNamespace(enabled=True, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.lane_change_prob = 0.0
     self.frames(10)
 
@@ -305,7 +306,7 @@ class TeslaLane:
     for _ in range(n):
       cs = self.car.run(5, epas, lat_active=self.cc.latActive)[-1][0]
       if self.alc is not None:
-        sm = {"carState": cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+        sm = {"carState": cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
         self.alc.update(sm, model(), self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(cs, self.cc.latActive, self.lane_change_prob, self.alc)
       out.append((self.dh.lane_change_state, self.dh.lane_change_direction, self.dh.desire, bool(cs.kovaSteerPause),

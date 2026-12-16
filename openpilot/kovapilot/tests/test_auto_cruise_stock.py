@@ -14,7 +14,7 @@ from opendbc.car.hyundai.values import CAR, HyundaiFlags
 from opendbc.car.structs import car
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
 
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.config import auto_engage_settings
 from openpilot.kovapilot.config.kova_params import AUTO_CRUISE_KEY
 from openpilot.kovapilot.tests.test_auto_engage import Inputs, SelfdriveStep
@@ -59,6 +59,7 @@ def _stock_runtime(monkeypatch, tmp_path, requested=True, flag=True):
     deviceState=log.DeviceState.new_message(started=True, startedMonoTime=1_000_000_000),
     pandaStates=[log.PandaState.new_message(safetyModel="hyundaiCanfd", safetyParam=1, controlsAllowed=True)],
     driverMonitoringState=log.DriverMonitoringState.new_message(),
+    kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
     longitudinalPlan=log.LongitudinalPlan.new_message(),
     carControl=car.CarControl.new_message(),
     modelV2=log.ModelDataV2.new_message(),

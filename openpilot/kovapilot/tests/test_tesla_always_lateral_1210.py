@@ -19,7 +19,7 @@ from opendbc.car.structs import car
 from opendbc.car.tesla.tests.test_gen2_layout import gen2_fingerprint, get_params
 from opendbc.car.tesla.values import CAR, TeslaKovaFlags, TeslaSafetyFlags
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.bridges.always_lateral_runtime import TX_BLOCKED_LIMIT, AlwaysLateralRuntime
 from openpilot.kovapilot.gateway import native_longitudinal
 from openpilot.kovapilot.vehicle.always_lateral import (always_on_lateral_enabled, always_on_lateral_supported, apply_always_on_lateral,
@@ -51,7 +51,9 @@ def _hyundai_cp():
 
 class SM(dict):
   def __init__(self):
+    # kova_up10_1215 5부 B: our monitoring off reason is in kovaDriverMonitoring
     super().__init__(driverMonitoringState=log.DriverMonitoringState.new_message(),
+                     kovaDriverMonitoring=custom.KovaDriverMonitoring.new_message(),
                      pandaStates=[log.PandaState.new_message(safetyModel="tesla")])
     self.updated = {"pandaStates": False}
 

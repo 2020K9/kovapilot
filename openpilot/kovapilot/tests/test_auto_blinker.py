@@ -76,7 +76,7 @@ class World:
           self.nav.current.distanceM = max(0.0, self.nav.current.distanceM - self.cs.vEgo * DT_MDL)
       self.yaw = math.remainder(self.yaw + self.yaw_rate * DT_MDL, 2 * math.pi)
       self.cc.orientationNED = [0.0, 0.0, self.yaw] if self.pose else []
-      sm = SM({"carState": self.cs, "carControl": self.cc, "selfdriveState": self.ss, "kovaNavigation": self.nav},
+      sm = SM({"carState": self.cs, "carControl": self.cc, "selfdriveState": self.ss, "kovaSelfdriveState": self.ss, "kovaNavigation": self.nav},
               {"kovaNavigation": self.nav_ns})
       self.signal = self.nb.update(sm, self.now, self.lc_state, self.lc_dir)
       if self.lamp:
@@ -396,7 +396,7 @@ class NavDrive(Drive):
     for _ in range(n):
       self.now += FRAME_NS
       m = model(self.offset, left_lane=self.left_lane)
-      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaNavigation": self.nav},
+      sm = SM({"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "kovaNavigation": self.nav},
               {"kovaNavigation": self.now})
       if self.radar:
         sm["radarTracks"] = no_tracks()

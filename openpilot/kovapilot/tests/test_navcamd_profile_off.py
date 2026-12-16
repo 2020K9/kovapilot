@@ -197,7 +197,7 @@ class _Pm:
 
   def send(self, service, message):
     if service == CAMERA_EVENT_SERVICE:
-      events = [(str(e.source), str(e.session), str(e.state)) for e in message.kovaCameraEvents]
+      events = [(str(e.source), str(e.session), str(e.state)) for e in message.kovaCameraEvents.events]
       self.sent.append((self.clock["now"], service, events))
     elif service == NAVIGATION_SERVICE:
       self.sent.append((self.clock["now"], service, message.kovaNavigation.to_dict()))

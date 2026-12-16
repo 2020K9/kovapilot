@@ -18,7 +18,7 @@ import inspect
 from types import SimpleNamespace
 
 import pytest
-from openpilot.cereal import log
+from openpilot.cereal import custom, log
 from openpilot.kovapilot.addon import plannerd as kova_plannerd  # kova_up10_1215 3부: plannerd's KOVA body moved there
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.camera_runtime import BUMP_KIND, CAMERA_KIND
@@ -351,7 +351,8 @@ def scene(plan=None, *, plan_ns=SEC, plan_valid=True, navigation=None):
                                       leftBlinker=False, rightBlinker=False, brakePressed=False, leftBlindspot=False,
                                       rightBlindspot=False)}
   if plan is not None:
-    times["longitudinalPlan"], data["longitudinalPlan"] = plan_ns, plan
+    times["longitudinalPlan"], data["longitudinalPlan"] = plan_ns, log.LongitudinalPlan.new_message()
+    data["kovaLongitudinalPlan"] = plan  # kova_up10_1215 5부 B: our fields, the freshness its longitudinalPlan's
   if navigation is not None:
     times["kovaNavigation"], data["kovaNavigation"] = SEC, navigation
   valid = {name: plan_valid or name != "longitudinalPlan" for name in times}
@@ -365,7 +366,8 @@ def scene(plan=None, *, plan_ns=SEC, plan_valid=True, navigation=None):
 
 
 def plan(kph, reason):
-  return log.LongitudinalPlan.new_message(kovaLimitTargetKph=kph, kovaLimitReason=reason)
+  # kova_up10_1215 5부 B: the two fields are kovaLongitudinalPlan's (sent with longitudinalPlan)
+  return custom.KovaLongitudinalPlan.new_message(kovaLimitTargetKph=kph, kovaLimitReason=reason)
 
 
 def test_link_limit_is_the_comma_screen_number_for_a_camera_a_section_or_the_road_limit():
@@ -399,5 +401,5 @@ def test_link_limit_unit_shows_the_comma_screen_number():
   for kph in range(1, 255):
     assert round(kph * 0.621371) == round(kph / 1.609344), kph
   ui = SimpleNamespace(started=True, is_metric=True, received_since_started=lambda name: True,
-                       sm={"longitudinalPlan": plan(47, ld.CAMERA)})
+                       sm={"kovaLongitudinalPlan": plan(47, ld.CAMERA)})
   assert limit_hud.LimitHud().shown(ui) == ("47", ld.CAMERA) and scene(plan(47, ld.CAMERA))["speedLimitKph"] == 47.0

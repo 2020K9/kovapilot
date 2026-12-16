@@ -161,6 +161,7 @@ class LongitudinalPlanner(PlannerAddon):  # KOVA
                                    targets=limit_targets)
 
   def publish(self, sm, pm):
+    kova_plan = self._kova_plan_message(sm)  # KOVA kova_up10_1215 5부 B: our fields in kovaLongitudinalPlan, sent just before longitudinalPlan
     plan_send = messaging.new_message('longitudinalPlan')
 
     plan_send.valid = sm.all_checks()
@@ -177,13 +178,10 @@ class LongitudinalPlanner(PlannerAddon):  # KOVA
     longitudinalPlan.hasLead = sm['radarState'].leadOne.present or sm['radarState'].leadTwo.present
     longitudinalPlan.longitudinalPlanSource = self.mpc.source
     longitudinalPlan.fcw = self.fcw
-    longitudinalPlan.kovaStoppedLeadBrake = bool(self.stopped_lead_braking)
-    longitudinalPlan.kovaLeadGo = int(self.kova_lead_go)  # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): 앞차 떠남 칸
-    # KOVA kova_limithudimpl_1211: 제한 동안 콤마 화면 목표·까닭(현대·기아 도로 제한의 kovaRoadLimitSync 는 처음 낼 때부터 받음)
-    longitudinalPlan.kovaLimitTargetKph, longitudinalPlan.kovaLimitReason = self.kova_limit_display.publish()
 
     longitudinalPlan.aTarget = float(self.output_a_target)
     longitudinalPlan.shouldStop = bool(self.output_should_stop)
     longitudinalPlan.allowBrake = True
 
+    pm.send('kovaLongitudinalPlan', kova_plan)  # KOVA
     pm.send('longitudinalPlan', plan_send)

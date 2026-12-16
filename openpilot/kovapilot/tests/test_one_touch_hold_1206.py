@@ -47,6 +47,7 @@ from openpilot.kovapilot.tests.kova_flags_compat_1210 import KOVA_0X1EA_CAR, kov
 
 LCS, LCD, TS = log.LaneChangeState, log.LaneChangeDirection, custom.KovaTurnSignal
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 KEY = "steering.lane_change_one_touch_hold"
 SEC = 1_000_000_000
 STOCK_LAMP_S = 5.7  # carState lamp of the stock one-touch from the press (received rlogs 5.64-5.70 s)
@@ -101,7 +102,7 @@ class Car:
                               standstill=False, steerFaultTemporary=False, steerFaultPermanent=False,
                               sideCells=cells(left=cell(True, rear)) if rear is not None else cells())
     self.cc = SimpleNamespace(enabled=True, latActive=True, orientationNED=[0.0, 0.0, 0.0])
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.ss = SimpleNamespace(active=True, alwaysOnLateralDriverOff=False, alwaysOnLateralActive=False)
     self.t, self.now, self.offset, self.prob = 0.0, 10 * SEC, 0.0, 0.0
     self.stock = {"left": -1.0, "right": -1.0}  # t the stock one-touch lamp ends (carState)
@@ -123,7 +124,7 @@ class Car:
       self.t += DT_MDL
       self.now += int(round(DT_MDL * SEC))
       self.set_lamps()
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks()}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks()}
       driver = self.nb.driver_blinkers(self.cs)
       self.alc.update(sm, model(self.offset), self.dh.lane_change_state, self.prob, driver)
       self.dh.update(driver, self.cc.latActive, self.prob, self.alc)

@@ -48,7 +48,7 @@ class PersonalityDrive(Drive):
     for _ in range(n):
       from openpilot.kovapilot.tests.test_auto_lane_change import model
       m = model(self.offset)
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       if self.radar:
         from openpilot.kovapilot.tests.test_auto_lane_change import no_tracks
         sm["radarTracks"] = no_tracks()

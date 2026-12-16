@@ -6,6 +6,7 @@ while the stock HDA is on (HDA_ICON >= 1) and both frames are fresh; cars withou
 stop being trusted.
 
 KOVA: 뒤 칸 차선 변경 막기(3m·3초·0.15초). 순정 HDA 켜짐(HDA_ICON>=1)·0.2초 신선할 때만 믿고, 칸 없는 차는 그대로."""
+from openpilot.cereal import custom  # kova_up10_1215 5부 B
 from types import SimpleNamespace
 
 import pytest
@@ -241,7 +242,8 @@ def run_world(rows, alc, side_cells_for):
     if c is not None:
       cs.sideCells = c
     sm = {"carState": cs, "carControl": SimpleNamespace(enabled=engaged, latActive=lat),
-          "driverMonitoringState": SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)}
+          "driverMonitoringState": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none, alertLevel=DM.AlertLevel.none),
+          "kovaDriverMonitoring": SimpleNamespace(disableReason=custom.KovaDriverMonitoring.DisableReason.none)}
     alc.update(sm, model(offset), dh.lane_change_state, prob)
     dh.update(cs, lat, prob, alc)
     out.append((dh.lane_change_state, dh.lane_change_direction, alc.publish_state(dh.lane_change_state), alc.returning,

@@ -56,8 +56,9 @@ def shadow(profile, *, new=True):
 
 
 def message(seq, distance_m, observed_ns, *, target_mps=60 * KPH, source=APP, event_id="camera-1", state="present"):
-  event = messaging.new_message(CAMERA_EVENT_SERVICE, 1, valid=True, logMonoTime=observed_ns)
-  event.kovaCameraEvents[0] = {"source": source, "session": "s1", "eventId": event_id, "sequence": seq, "observedMonoTime": observed_ns,
+  event = messaging.new_message(CAMERA_EVENT_SERVICE, valid=True, logMonoTime=observed_ns)
+  event.kovaCameraEvents.init("events", 1)  # kova_up10_1215 5부 B: the list is its events field
+  event.kovaCameraEvents.events[0] = {"source": source, "session": "s1", "eventId": event_id, "sequence": seq, "observedMonoTime": observed_ns,
                                "state": state, "roadMatch": True, "verifiedSinglePoint": True, "distanceM": distance_m,
                                "targetMps": target_mps}
   return event.as_reader()

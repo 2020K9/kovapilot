@@ -40,6 +40,7 @@ def make_ui(levels=3, personality=0, has_lead=False, source="cruise", alive=True
   sm = FakeSM(selfdriveState=SimpleNamespace(personality=SimpleNamespace(raw=personality), personalityLevels=levels),
               longitudinalPlan=SimpleNamespace(hasLead=has_lead, longitudinalPlanSource=source),
               radarState=SimpleNamespace(leadOne=SimpleNamespace(present=has_lead), leadTwo=SimpleNamespace(present=lead_two)))
+  sm["kovaSelfdriveState"] = sm["selfdriveState"]  # kova_up10_1215 5부 B: personalityLevels is in kovaSelfdriveState
   sm.alive = {"longitudinalPlan": alive, "radarState": radar_alive, "selfdriveState": True}
   sm.valid = {"longitudinalPlan": True, "radarState": radar_valid, "selfdriveState": True}
   this_drive = {"selfdriveState": True, "radarState": radar_this_drive}

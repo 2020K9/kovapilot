@@ -19,6 +19,15 @@ LANE_MIN_PROB = 0.2  # below this the app hides even an already shown ego lane l
 CAR_CONTROL_FRESH_NS = 500_000_000
 
 
+def _kova(sm, name):
+  """KOVA kova_up10_1215 5부 B: our message sent just before its comma message, None where this SubMaster has none (the frame
+  goes out without its fields, as from an older kovapilot; never raises). KOVA: 우리 메시지(없으면 None — 그 칸 없이 보냄)."""
+  try:
+    return sm[name]
+  except KeyError:
+    return None
+
+
 def _points(line, limit=33):
   """Display points in the app frame: x forward, y left (the model's y points right), cm."""
   try:
@@ -85,7 +94,7 @@ def road_scene(sm, now_ns, auto_lane_change_setting: int | None = None, radar_ob
     scene["engaged"] = sm["selfdriveState"].enabled
     # comma is getting ready after ignition until it can engage (janpoo 11/30 08:45); kovalink shows "준비 중".
     # Sent only while true: the app reads a missing field as not preparing (also from older kovapilot).
-    if getattr(sm["selfdriveState"], "kovaPreparing", False):
+    if getattr(_kova(sm, "kovaSelfdriveState"), "kovaPreparing", False):  # KOVA kova_up10_1215 5부 B: sent just before selfdriveState
       scene["preparing"] = True
   if fresh_message(sm, now_ns, "modelV2"):
     scene.update(_model_fields(sm["modelV2"]))
@@ -96,9 +105,10 @@ def road_scene(sm, now_ns, auto_lane_change_setting: int | None = None, radar_ob
   # KOVA kova_limitshow_1215: KovaLink LIMIT = the comma screen limit number (navigation_status.limit_fields), left out without a
   # fresh longitudinalPlan. KOVA: 링크 LIMIT = 콤마 화면 제한 숫자(새 longitudinalPlan 없으면 뺌).
   if _fresh(sm, now_ns, "longitudinalPlan", LIMIT_FRESH_NS):
-    scene.update(limit_fields(sm["longitudinalPlan"]))
-  scene.update(auto_lane_change_fields(sm["modelV2"] if fresh_message(sm, now_ns, "modelV2") else None, car,
-                                       auto_lane_change_setting))
+    scene.update(limit_fields(_kova(sm, "kovaLongitudinalPlan")))  # KOVA kova_up10_1215 5부 B: our two fields, sent just before it
+  fresh_model = fresh_message(sm, now_ns, "modelV2")
+  scene.update(auto_lane_change_fields(sm["modelV2"] if fresh_model else None, car,
+                                       auto_lane_change_setting, _kova(sm, "kovaModelMeta") if fresh_model else None))  # KOVA
   # KOVA kova_lcdisplay_1205: the cluster lane change display (carControl.hudControl), left out without a fresh carControl
   if _fresh(sm, now_ns, "carControl", CAR_CONTROL_FRESH_NS):
     scene.update(cluster_lane_change_fields(sm["carControl"]))
@@ -128,7 +138,8 @@ class CerealTelemetry:
 
     # KOVA kova_limitshow_1215: longitudinalPlan for KovaLink LIMIT (the comma screen limit number)
     self.sm = SubMaster(["carState", "carControl", "selfdriveState", "modelV2", "managerState", "kovaNavigation",
-                         "longitudinalPlan", "radarTracks", "radarState"])
+                         "longitudinalPlan", "radarTracks", "radarState",
+                         "kovaSelfdriveState", "kovaModelMeta", "kovaLongitudinalPlan"])  # KOVA kova_up10_1215 5부 B: our fields with them
     self.auto_lane_change_setting = AutoLaneChangeSetting()
     self.radar_objects = RadarObjects()
     # vehicle_info.DrivingModelName (set by the Gateway main), or None: frames without drivingModel

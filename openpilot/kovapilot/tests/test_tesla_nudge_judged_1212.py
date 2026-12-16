@@ -49,7 +49,7 @@ class NDrive(TDrive):
     for _ in range(n):
       m = model(self.offset, left_lane=self.left_lane)
       m.action = SimpleNamespace(desiredCurvature=0.0)
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm}
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm}
       self.alc.update(sm, m, self.dh.lane_change_state, self.lane_change_prob)
       self.dh.update(self.cs, self.cc.latActive, self.lane_change_prob, self.alc)
       self.alc.publish_state(self.dh.lane_change_state)

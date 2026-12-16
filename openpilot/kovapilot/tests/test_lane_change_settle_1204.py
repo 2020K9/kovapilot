@@ -22,6 +22,7 @@ from openpilot.selfdrive.controls.lib.desire_helper import DesireHelper
 LCS = log.LaneChangeState
 LCD = log.LaneChangeDirection
 DM = log.DriverMonitoringState
+KDM = custom.KovaDriverMonitoring  # kova_up10_1215 5부 B: the off reason is in kovaDriverMonitoring
 W = 3.6
 X = np.linspace(0.0, 100.0, 33)
 T_IDXS = np.array([10.0 * (i / 32) ** 2 for i in range(33)])
@@ -51,7 +52,7 @@ class World:
                               leftBlindspot=False, rightBlindspot=False, blindspotFresh=True, brakePressed=False,
                               cruiseState=SimpleNamespace(available=True))
     self.cc = SimpleNamespace(enabled=True, latActive=True)
-    self.dm = SimpleNamespace(disableReason=DM.DisableReason.none, alertLevel=DM.AlertLevel.none)
+    self.dm = SimpleNamespace(disableReason=KDM.DisableReason.none, alertLevel=DM.AlertLevel.none)
     self.prob = 0.0
     self.last = None
     self.car_k = 0.0
@@ -75,7 +76,7 @@ class World:
   def step(self, n=1, move=True):
     for _ in range(n):
       m = self.model()
-      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "radarTracks": no_tracks(),
+      sm = {"carState": self.cs, "carControl": self.cc, "driverMonitoringState": self.dm, "kovaDriverMonitoring": self.dm, "radarTracks": no_tracks(),
             "controlsState": SimpleNamespace(curvature=self.car_k)}
       self.alc.update(sm, m, self.dh.lane_change_state, self.prob)
       before = self.dh.lane_change_state

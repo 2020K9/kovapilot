@@ -170,7 +170,9 @@ def run_planner(leads, v_ego, engaged=True):
     pm = MagicMock()
     planner.publish(sm, pm)
     msg = pm.send.call_args.args[1].longitudinalPlan
-    out.append(SimpleNamespace(a=msg.aTarget, stop=msg.shouldStop, flag=msg.kovaStoppedLeadBrake, fcw=msg.fcw,
+    # kova_up10_1215 5부 B: the flag is kovaLongitudinalPlan's, sent just before
+    kova = next(c.args[1] for c in pm.send.call_args_list if c.args[0] == "kovaLongitudinalPlan").kovaLongitudinalPlan
+    out.append(SimpleNamespace(a=msg.aTarget, stop=msg.shouldStop, flag=kova.kovaStoppedLeadBrake, fcw=msg.fcw,
                                e1=planner.stopped_lead_brake.active, ordinary=planner.stopped_lead_release.calls[-1][2]))
   return out
 

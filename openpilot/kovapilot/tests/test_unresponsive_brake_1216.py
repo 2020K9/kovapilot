@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from openpilot.cereal import log, messaging
+from openpilot.cereal import custom, messaging
 from openpilot.kovapilot.addon.controlsd import no_response_force_decel
 from openpilot.selfdrive.controls.lib import longitudinal_planner
 
-DisableReason = log.DriverMonitoringState.DisableReason
+DisableReason = custom.KovaDriverMonitoring.DisableReason
 # controlsd.py read as text: importing it pulls modeld (the comma 1.0 tinygrad), which the test kit's .venv does not have
 CONTROLSD = Path(__file__).resolve().parents[2] / "selfdrive" / "controls" / "controlsd.py"
 
@@ -22,8 +22,10 @@ class DMSubMaster:
   def __init__(self, *, no_response, reason, valid=True):
     msg = messaging.new_message('driverMonitoringState')
     msg.driverMonitoringState.noResponseForceDecel = no_response
-    msg.driverMonitoringState.disableReason = reason
     self.state = msg.driverMonitoringState
+    # kova_up10_1215 5부 B: our off reason is in kovaDriverMonitoring (sent just before driverMonitoringState)
+    self.kova = messaging.new_message('kovaDriverMonitoring').kovaDriverMonitoring
+    self.kova.disableReason = reason
     self.valid = valid
 
   def all_checks(self, services):
@@ -31,8 +33,8 @@ class DMSubMaster:
     return self.valid
 
   def __getitem__(self, service):
-    assert service == "driverMonitoringState"
-    return self.state
+    assert service in ("driverMonitoringState", "kovaDriverMonitoring")
+    return self.kova if service == "kovaDriverMonitoring" else self.state
 
 
 @pytest.mark.parametrize("reason", (DisableReason.session, DisableReason.buildConfig))

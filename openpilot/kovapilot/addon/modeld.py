@@ -23,7 +23,15 @@ from openpilot.selfdrive.modeld.helpers import BigModelMismatch, check_big_model
 
 # KOVA: our services modeld reads (the stock SubMaster list + these): selfdriveState (AutoLaneChange), radarTracks (the side lane
 # radar check), kovaNavigation (steering.auto_blinker)
-KOVA_SERVICES = ["selfdriveState", "radarTracks", "kovaNavigation"]
+# KOVA kova_up10_1215 5부 B: + our selfdriveState fields (NavBlinker) and our monitoring off reason (AutoLaneChange)
+KOVA_SERVICES = ["selfdriveState", "radarTracks", "kovaNavigation", "kovaSelfdriveState", "kovaDriverMonitoring"]
+# KOVA kova_up10_1215 5부 B: our modelV2.meta fields in kovaModelMeta, made and sent just before modelV2
+KOVA_PUBS = ["kovaModelMeta"]
+
+
+def new_meta():
+  import openpilot.cereal.messaging as messaging
+  return messaging.new_message('kovaModelMeta')
 
 
 class ModelChoice:
@@ -103,17 +111,17 @@ def before_desire(sm, modelv2_send, DH, ALC, NB, lane_change_prob):
   return driver_cs, now_ns
 
 
-def lane_change_meta(sm, modelv2_send, DH, ALC, NB, now_ns):
-  """Our lane change fields of modelV2.meta after DesireHelper."""
-  modelv2_send.modelV2.meta.kovaTurnSignal = NB.update(sm, now_ns, DH.lane_change_state, DH.lane_change_direction)
-  modelv2_send.modelV2.meta.kovaAutoLaneChange = ALC.publish_state(DH.lane_change_state)
-  modelv2_send.modelV2.meta.kovaLaneChangeBlocked = ALC.lane_change_blocked(DH.lane_change_state, DH.lane_change_direction)
-  modelv2_send.modelV2.meta.kovaLaneChangeAvailableLeft = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.left)
-  modelv2_send.modelV2.meta.kovaLaneChangeAvailableRight = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.right)
+def lane_change_meta(sm, kova_meta, DH, ALC, NB, now_ns):
+  """Our lane change fields of kovaModelMeta (were modelV2.meta, kova_up10_1215 5부 B) after DesireHelper."""
+  kova_meta.kovaTurnSignal = NB.update(sm, now_ns, DH.lane_change_state, DH.lane_change_direction)
+  kova_meta.kovaAutoLaneChange = ALC.publish_state(DH.lane_change_state)
+  kova_meta.kovaLaneChangeBlocked = ALC.lane_change_blocked(DH.lane_change_state, DH.lane_change_direction)
+  kova_meta.kovaLaneChangeAvailableLeft = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.left)
+  kova_meta.kovaLaneChangeAvailableRight = lane_change_available(ALC, sm['carState'], log.LaneChangeDirection.right)
   # KOVA kova_teslasoftovimpl_1211 4차 (janpoo 12/11 20:09:26 'A'): no steering back until the model ends the lane change the
   # driver ended during the Tesla steering pause (AutoLaneChange.steer_hold; controlsd passes it in CarControl.kovaSteerHold)
   # KOVA kova_teslasoftovimpl_1211 4차: 붙듦을 controlsd 로(테슬라 차 쪽이 쉼처럼 조향 0) · 다른 차는 늘 거짓
-  modelv2_send.modelV2.meta.kovaSteerHold = bool(getattr(ALC, "steer_hold", False))
+  kova_meta.kovaSteerHold = bool(getattr(ALC, "steer_hold", False))
 
 
 class LaneCurvature:
@@ -123,7 +131,7 @@ class LaneCurvature:
     self.lcn_chestnut = None  # model.chestnut when LCN last took its model
     self.last_curvature = None  # modelV2.action.desiredCurvature sent the frame before (the return limits its change)
 
-  def update(self, sm, modelv2_send, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, chestnut, models: ModelChoice):
+  def update(self, sm, modelv2_send, kova_meta, DH, ALC, LCN, driver_cs, v_ego, action, prev_action, chestnut, models: ModelChoice):
     """The curvature sent (modelV2.action.desiredCurvature written in place); returns prev_action (the return's when it acts)."""
     last_curvature = self.last_curvature
     # KOVA steering.lane_centering: a small curvature toward the ego lane centre on top of the model curvature (prev_action
@@ -133,8 +141,8 @@ class LaneCurvature:
     if LCN.model_key is None or chestnut != self.lcn_chestnut:
       self.lcn_chestnut = chestnut
       LCN.set_model_key(lane_centering_model_key(chestnut, models.big_sha, models.provenance.record()))
-    centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego)
-    LCN.publish(modelv2_send.modelV2.meta)
+    centering = LCN.update_modeld(sm, modelv2_send.modelV2, driver_cs, DH.lane_change_state, ALC, v_ego, kova_meta)
+    LCN.publish(kova_meta)
     if centering != 0.0:
       modelv2_send.modelV2.action.desiredCurvature = corrected_curvature(action.desiredCurvature, centering)
     # KOVA kova_lcfix_1203 (curve A): before crossing, in a curve, a bounded curvature toward the target lane centre where

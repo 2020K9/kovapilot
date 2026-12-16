@@ -10,6 +10,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process, DT_CTRL, Priority, Ratekeeper
 from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.addon.controlsd import KOVA_SERVICES, ControlsAddon, no_response_force_decel  # KOVA: kovapilot/addon/controlsd.py
+from openpilot.kovapilot.addon import submaster as kova_msgs  # KOVA kova_up10_1215 5부 B: our messages read after theirs
 
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.vehicle_model import VehicleModel
@@ -39,7 +40,7 @@ class Controls(ControlsAddon):  # KOVA
 
     self.CI = interfaces[self.CP.carFingerprint](self.CP)
 
-    self.sm = messaging.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
+    self.sm = kova_msgs.SubMaster(['lateralDelay', 'vehicleParameters', 'lateralTorqueParameters', 'modelV2', 'selfdriveState',
                                    'extrinsicsCalibration', 'deviceMotion', 'longitudinalPlan', 'lateralManeuverPlan', 'carState', 'carOutput',
                                    'driverMonitoringState', 'onroadEvents', 'driverAssistance'] + KOVA_SERVICES, poll='selfdriveState')  # KOVA
     self.pm = messaging.PubMaster(['carControl', 'controlsState'])
@@ -182,7 +183,7 @@ class Controls(ControlsAddon):  # KOVA
     self._kova_hud(CS, CC, hudControl)  # KOVA: our cluster fields
     angle_command = self._kova_angle_command(CS, CC)  # KOVA
 
-    if self.sm['selfdriveState'].active or self.sm['selfdriveState'].alwaysOnLateralActive:  # KOVA: always-on lateral
+    if self.sm['selfdriveState'].active or self.sm['kovaSelfdriveState'].alwaysOnLateralActive:  # KOVA: always-on lateral
       CO = self.sm['carOutput']
       if self.CP.steerControlType == car.CarParams.SteerControlType.angle:
         self.steer_limited_by_safety = angle_steer_limited(angle_command, CO.actuatorsOutput.steeringAngleDeg)  # KOVA

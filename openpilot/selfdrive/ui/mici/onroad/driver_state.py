@@ -1,6 +1,6 @@
 import raylib_nb as rl
 import math
-from openpilot.cereal import log
+from openpilot.cereal import custom, log  # KOVA kova_up10_1215 5부 B: custom.KovaDriverMonitoring
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.selfdrive.monitoring.policy import DRIVER_MONITOR_SETTINGS
 from openpilot.system.ui.lib.application import gui_app
@@ -143,7 +143,7 @@ class DriverStateRenderer(Widget):
     sm = ui_state.sm
 
     dm_state = sm["driverMonitoringState"]
-    self._disabled = dm_state.disableReason != log.DriverMonitoringState.DisableReason.none
+    self._disabled = sm["kovaDriverMonitoring"].disableReason != custom.KovaDriverMonitoring.DisableReason.none  # KOVA
     self._is_active = sm.valid["driverMonitoringState"] and dm_state.activePolicy == log.DriverMonitoringState.MonitoringPolicy.vision
     self._is_rhd = dm_state.isRHD
     self._face_detected = dm_state.visionPolicyState.faceDetected
@@ -157,8 +157,7 @@ class DriverStateRenderer(Widget):
 
   def _update_state(self):
     # Get monitoring state
-    dm_state = ui_state.sm["driverMonitoringState"]
-    self._disabled = dm_state.disableReason != log.DriverMonitoringState.DisableReason.none
+    self._disabled = ui_state.sm["kovaDriverMonitoring"].disableReason != custom.KovaDriverMonitoring.DisableReason.none  # KOVA
     if self._disabled:
       self._is_active = False
       self._fade_filter.update(1.0)

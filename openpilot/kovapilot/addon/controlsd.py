@@ -22,7 +22,8 @@ from openpilot.kovapilot.longitudinal.standstill_hold import StandstillHold, cut
 from openpilot.selfdrive.controls.lib.latcontrol_angle import get_angle_command_filter
 
 # KOVA: kovaNavigation (cluster NAV icon, VW MEB cluster) and radarState (standstill hold cut-in, VW MEB lead distance)
-KOVA_SERVICES = ['kovaNavigation', 'radarState']
+# KOVA kova_up10_1215 5부 B: our fields of selfdriveState, modelV2, longitudinalPlan and driverMonitoringState, each sent just before it
+KOVA_SERVICES = ['kovaNavigation', 'radarState', 'kovaSelfdriveState', 'kovaModelMeta', 'kovaLongitudinalPlan', 'kovaDriverMonitoring']
 
 
 def no_response_force_decel(sm) -> bool:
@@ -48,34 +49,35 @@ class ControlsAddon:
     ss = self.sm['selfdriveState']
     # KOVA always-on lateral steers without openpilot engaged, never at standstill. Steering turned off with the LFA button
     # (alwaysOnLateralDriverOff) stays off while cruise is engaged: cruise drives without steering (janpoo 11/29 22:06)
-    return steering_requested(ss) and \
+    return steering_requested(ss, self.sm['kovaSelfdriveState']) and \
         not CS.steerFaultTemporary and not CS.steerFaultPermanent and \
         (not standstill or (self.CP.steerAtStandstill and ss.active))
 
   def _kova_cc_flags(self, CC, long_plan) -> None:
-    ss = self.sm['selfdriveState']
+    ss = self.sm['kovaSelfdriveState']  # KOVA kova_up10_1215 5부 B: our selfdriveState fields
     # KOVA kova_lfabtn_1208 (janpoo 12/08 17:40·18:03 A): always-on lateral is engaged (also paused) - the car controller
     # of an LFA-only car (CarParams.kovaFlags ALWAYS_ON_LATERAL_LFA_ONLY) treats the panda flag as always-on lateral only while this is set.
     # KOVA kova_lfabtn_1208: 항시 조향 켜짐(쉼 포함)을 차 쪽에 알림 — LFA 로만 켜는 차는 이 칸일 때만 항시 조향으로 봄.
     CC.kovaAlwaysOnLateralEngaged = bool(getattr(ss, "alwaysOnLateralEngaged", False))
     # KOVA kova_stopaeb2_1206 E1: the planner brakes for a standing lead it may hit; with longitudinal active (no accelerator, no
     # brake, engaged) the car controller sends that request down at jerk 10 (opendbc hyundaicanfd.py STOPPED_LEAD_JERK)
-    CC.kovaStoppedLeadBrake = CC.longActive and bool(getattr(long_plan, "kovaStoppedLeadBrake", False))
+    CC.kovaStoppedLeadBrake = CC.longActive and bool(getattr(self.sm['kovaLongitudinalPlan'], "kovaStoppedLeadBrake", False))  # KOVA kova_up10_1215 5부 B
 
   def _kova_turn_signals(self, CC, model_v2) -> None:
     # KOVA steering.auto_blinker: the turn signal openpilot lights (kovapilot/navigation/nav_blinker.py), only from a live modeld
     if self.sm.alive['modelV2']:
       # KOVA kova_adrvhold2_1209 (janpoo 12/09 23:24 ㉠A·㉡A·㉢A): leftHold / rightHold light that side too and mark it the
       # driver's (kovaTurnSignalHold: the car holds it by ADRV_0x1ea). KOVA kova_adrvhold2_1209: 유지 값도 그 쪽·운전자 것 표시.
-      kova_turn_signal = model_v2.meta.kovaTurnSignal
+      kova_meta = self.sm['kovaModelMeta']  # KOVA kova_up10_1215 5부 B: our modelV2.meta fields, sent just before it
+      kova_turn_signal = kova_meta.kovaTurnSignal
       CC.kovaLeftTurnSignal = kova_turn_signal in (custom.KovaTurnSignal.left, custom.KovaTurnSignal.leftHold)
       CC.kovaRightTurnSignal = kova_turn_signal in (custom.KovaTurnSignal.right, custom.KovaTurnSignal.rightHold)
       CC.kovaTurnSignalHold = kova_turn_signal in (custom.KovaTurnSignal.leftHold, custom.KovaTurnSignal.rightHold)
       # KOVA kova_teslasoftovimpl_1211 4차 (janpoo 12/11 20:09:26 'A'): the hold after a lane change the driver ended during the
-      # Tesla steering pause (modelV2.meta.kovaSteerHold), with comma steering only; the Tesla car controller keeps its pause,
+      # Tesla steering pause (kovaModelMeta.kovaSteerHold), with comma steering only; the Tesla car controller keeps its pause,
       # every other car ignores it
       # KOVA kova_teslasoftovimpl_1211 4차: 붙듦 — 살아 있는 modeld·콤마 조향 중일 때만, 테슬라 쉼 비트 차만 씀
-      CC.kovaSteerHold = CC.latActive and bool(getattr(model_v2.meta, "kovaSteerHold", False))
+      CC.kovaSteerHold = CC.latActive and bool(getattr(kova_meta, "kovaSteerHold", False))
 
   def _kova_standstill_hold(self, CS, CC) -> None:
     if self.standstill_hold is not None:
@@ -90,7 +92,7 @@ class ControlsAddon:
   def _kova_hud(self, CS, CC, hudControl) -> None:
     """The cluster fields, right after the stock lane departure lines (as they were in publish)."""
     # KOVA: the cluster LFA icon is hidden while the driver keeps the steering off with the LFA button
-    hudControl.lateralOff = self.sm['selfdriveState'].alwaysOnLateralDriverOff
+    hudControl.lateralOff = self.sm['kovaSelfdriveState'].alwaysOnLateralDriverOff
     # KOVA: cluster NAV icon (green with openpilot longitudinal engaged, see kovapilot/hud/navigation.py)
     hudControl.navigationActive = navigation_active(self.sm['kovaNavigation'], self.sm.logMonoTime['kovaNavigation'],
                                                     self.sm.logMonoTime['carState'])
@@ -98,12 +100,12 @@ class ControlsAddon:
     # KOVA: cluster lane lines and lane change icons (kovapilot/hud/lane_display.py)
     model = self.sm['modelV2']
     hudControl.leftLaneLineSeen, hudControl.rightLaneLineSeen = self.lane_lines.update(model.laneLineProbs)
-    hudControl.leftLaneChangeAvailable = model.meta.kovaLaneChangeAvailableLeft
+    hudControl.leftLaneChangeAvailable = self.sm['kovaModelMeta'].kovaLaneChangeAvailableLeft
     # KOVA kova_lkaicona_1203 (janpoo 12/03 10:35, plan A): the cluster LKA icon green while openpilot steers with both
     # lane lines seen (more than 1 s), gray otherwise, with steering.lane_centering on or off (kovapilot/hud/lane_display.py)
     hudControl.laneCentering = self.lane_centering_icon.update(
       CC.latActive, self.sm.alive['modelV2'] and lka_icon_lines_seen(model.laneLineProbs))
-    hudControl.rightLaneChangeAvailable = model.meta.kovaLaneChangeAvailableRight
+    hudControl.rightLaneChangeAvailable = self.sm['kovaModelMeta'].kovaLaneChangeAvailableRight
     # KOVA kova_lcdisplay_1205 (janpoo 12/05 15:52 '1. B', 16:13): the cluster lane change arrows and target lane while openpilot
     # steers, from the same lane change state as CC.left/rightBlinker above (kovapilot/hud/lane_change_display.py); the KovaLink
     # gateway sends these fields as they are (telemetry clusterLaneChange)
@@ -123,7 +125,8 @@ class ControlsAddon:
     # KOVA VW MEB cluster (carrotpilot port, kovapilot/hud/vw_meb_cluster.py): read only, opendbc draws it in ACC_19
     if getattr(self, "vw_meb_cluster", False):
       apply_cluster_fields(hudControl, self.sm['longitudinalPlan'], self.sm['radarState'], self.sm['kovaNavigation'],
-                           self.sm.logMonoTime['kovaNavigation'], self.sm.logMonoTime['carState'], model)
+                           self.sm.logMonoTime['kovaNavigation'], self.sm.logMonoTime['carState'], model,
+                           self.sm['kovaLongitudinalPlan'])
 
   def _kova_angle_command(self, CS, CC) -> float:
     # KOVA kova_takectlfix_1201: the Hyundai angle carcontroller smooths the request at low speed before its limits, so
