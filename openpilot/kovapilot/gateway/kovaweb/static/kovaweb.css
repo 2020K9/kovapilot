@@ -1,0 +1,157 @@
+/* kovaweb (kova_kovaweb_1216): the comma's settings web page, the same tone as KovaLink (janpoo 12/16 09:06).
+   The --kova-* values are kova_design_tokens.json (one file, the same bytes in kovalink docs/design/); the tests read
+   the two marked blocks below and compare every value. Phone screen first, no build tools. */
+
+/* kova-tokens:light:begin */
+:root {
+  --kova-paper: #F4F6F8;
+  --kova-ink: #14202B;
+  --kova-muted: #62717F;
+  --kova-divider: #D5DDE2;
+  --kova-accent: #087E8B;
+  --kova-accentText: #077580;
+  --kova-accentTint: #E0F0F1;
+  --kova-onAccent: #FFFFFF;
+  --kova-surface: #FFFFFF;
+  --kova-surfaceLow: #EDF1F4;
+  --kova-surfaceHigh: #E8EDF0;
+  --kova-surfaceHighest: #E1E7EB;
+  --kova-warning: #8A5800;
+  --kova-danger: #BA2433;
+  --kova-dangerTint: #FBE4E7;
+  --kova-onDangerTint: #7C1923;
+  --kova-pending: #315EA8;
+  --kova-success: #159453;
+  --kova-radius-card: 20px;
+  --kova-radius-button: 14px;
+  --kova-radius-input: 16px;
+  --kova-radius-tooltip: 8px;
+  --kova-radius-panel: 12px;
+  --kova-size-touchMin: 48px;
+  --kova-size-navBar: 72px;
+  --kova-space-listHorizontal: 20px;
+  --kova-space-listVertical: 6px;
+  --kova-space-listMinVertical: 12px;
+  --kova-space-panel: 12px;
+  --kova-space-page: 16px;
+  --kova-font-small: 12px;
+  --kova-font-body: 14px;
+  --kova-font-bodyLarge: 16px;
+  --kova-font-title: 16px;
+  --kova-font-titleLarge: 22px;
+  --kova-font-headline: 24px;
+}
+/* kova-tokens:light:end */
+
+@media (prefers-color-scheme: dark) {
+/* kova-tokens:dark:begin */
+  :root {
+    --kova-paper: #0A1016;
+    --kova-ink: #E8EEF2;
+    --kova-muted: #9AA8B4;
+    --kova-divider: #26333D;
+    --kova-accent: #087E8B;
+    --kova-accentText: #5FC4CE;
+    --kova-accentTint: #0F2E33;
+    --kova-onAccent: #FFFFFF;
+    --kova-surface: #121B22;
+    --kova-surfaceLow: #0F171D;
+    --kova-surfaceHigh: #18232B;
+    --kova-surfaceHighest: #1E2A33;
+    --kova-warning: #E69A10;
+    --kova-danger: #F0606D;
+    --kova-dangerTint: #3A161B;
+    --kova-onDangerTint: #FBE4E7;
+    --kova-pending: #7FA4E6;
+    --kova-success: #3CC07A;
+  }
+/* kova-tokens:dark:end */
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--kova-paper);
+  color: var(--kova-ink);
+  font: var(--kova-font-body) / 1.45 system-ui, -apple-system, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif;
+}
+header.kw-top {
+  position: sticky; top: 0; z-index: 2;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px var(--kova-space-page);
+  background: var(--kova-paper);
+  border-bottom: 1px solid var(--kova-divider);
+}
+header.kw-top h1 { margin: 0; font-size: var(--kova-font-titleLarge); font-weight: 600; flex: 1; }
+.kw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--kova-muted); }
+.kw-dot.on { background: var(--kova-success); }
+main { padding: var(--kova-space-page); max-width: 640px; margin: 0 auto; padding-bottom: calc(var(--kova-size-navBar) + 24px); }
+.kw-card {
+  background: var(--kova-paper);
+  border: 1px solid var(--kova-divider);
+  border-radius: var(--kova-radius-card);
+  padding: var(--kova-space-page);
+  margin-bottom: var(--kova-space-panel);
+}
+.kw-card h2 { margin: 0 0 6px; font-size: var(--kova-font-title); font-weight: 600; }
+.kw-card p { margin: 4px 0; }
+.kw-muted { color: var(--kova-muted); }
+.kw-small { font-size: var(--kova-font-small); }
+.kw-row {
+  display: flex; align-items: center; gap: 12px;
+  min-height: var(--kova-size-touchMin);
+  padding: var(--kova-space-listVertical) 0;
+  border-top: 1px solid var(--kova-divider);
+}
+.kw-row:first-of-type { border-top: 0; }
+.kw-row .kw-grow { flex: 1; min-width: 0; }
+.kw-row .kw-name { font-size: var(--kova-font-bodyLarge); }
+button, .kw-button {
+  min-height: var(--kova-size-touchMin); min-width: var(--kova-size-touchMin);
+  padding: 0 18px;
+  border-radius: var(--kova-radius-button);
+  border: 1px solid var(--kova-divider);
+  background: var(--kova-surface);
+  color: var(--kova-accentText);
+  font: inherit; font-weight: 600;
+  cursor: pointer;
+}
+button.kw-primary { background: var(--kova-accent); color: var(--kova-onAccent); border-color: var(--kova-accent); }
+button.kw-danger { color: var(--kova-danger); }
+button:disabled { opacity: 0.45; cursor: default; }
+select, input[type="text"], input[type="number"], input[inputmode] {
+  min-height: var(--kova-size-touchMin);
+  padding: 0 12px;
+  border-radius: var(--kova-radius-input);
+  border: 1px solid var(--kova-divider);
+  background: var(--kova-surface);
+  color: var(--kova-ink);
+  font: inherit;
+}
+input.kw-code { font-size: var(--kova-font-headline); letter-spacing: 6px; width: 9em; text-align: center; }
+.kw-badge {
+  display: inline-block; padding: 2px 10px;
+  border-radius: var(--kova-radius-panel);
+  font-size: var(--kova-font-small); font-weight: 600;
+  background: var(--kova-accentTint); color: var(--kova-accentText);
+}
+.kw-badge.reboot { background: var(--kova-surfaceHigh); color: var(--kova-pending); }
+.kw-badge.reserved { background: var(--kova-surfaceHigh); color: var(--kova-warning); }
+.kw-state { padding: var(--kova-space-panel); border-radius: var(--kova-radius-panel); margin: 8px 0; }
+.kw-state.waiting { background: var(--kova-surfaceHigh); color: var(--kova-pending); }
+.kw-state.error { background: var(--kova-dangerTint); color: var(--kova-onDangerTint); }
+.kw-state.success { background: var(--kova-accentTint); color: var(--kova-accentText); }
+.kw-state.warning { background: var(--kova-surfaceHigh); color: var(--kova-warning); }
+nav.kw-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 2;
+  display: flex; height: var(--kova-size-navBar);
+  background: var(--kova-paper); border-top: 1px solid var(--kova-divider);
+}
+nav.kw-nav button {
+  flex: 1; border: 0; border-radius: 0; background: transparent; color: var(--kova-muted);
+  font-size: var(--kova-font-small); padding: 0;
+}
+nav.kw-nav button[aria-current="page"] { color: var(--kova-accentText); background: var(--kova-accentTint); }
+.kw-hidden { display: none !important; }
+code, .kw-mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: var(--kova-font-small); }

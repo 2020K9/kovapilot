@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "name": "kova-design-tokens",
+  "source": "kovalink lib/src/app/kova_theme.dart (KovaTheme) + lib/src/features/road_view/hud/drive_hud.dart (HudColors) f332ecd04; dark = kovaweb only (KovaLink runs ThemeMode.light, kovalink_app.dart:315)",
+  "color": {
+    "light": {
+      "paper": "#F4F6F8",
+      "ink": "#14202B",
+      "muted": "#62717F",
+      "divider": "#D5DDE2",
+      "accent": "#087E8B",
+      "accentText": "#077580",
+      "accentTint": "#E0F0F1",
+      "onAccent": "#FFFFFF",
+      "surface": "#FFFFFF",
+      "surfaceLow": "#EDF1F4",
+      "surfaceHigh": "#E8EDF0",
+      "surfaceHighest": "#E1E7EB",
+      "warning": "#8A5800",
+      "danger": "#BA2433",
+      "dangerTint": "#FBE4E7",
+      "onDangerTint": "#7C1923",
+      "pending": "#315EA8",
+      "success": "#159453"
+    },
+    "dark": {
+      "paper": "#0A1016",
+      "ink": "#E8EEF2",
+      "muted": "#9AA8B4",
+      "divider": "#26333D",
+      "accent": "#087E8B",
+      "accentText": "#5FC4CE",
+      "accentTint": "#0F2E33",
+      "onAccent": "#FFFFFF",
+      "surface": "#121B22",
+      "surfaceLow": "#0F171D",
+      "surfaceHigh": "#18232B",
+      "surfaceHighest": "#1E2A33",
+      "warning": "#E69A10",
+      "danger": "#F0606D",
+      "dangerTint": "#3A161B",
+      "onDangerTint": "#FBE4E7",
+      "pending": "#7FA4E6",
+      "success": "#3CC07A"
+    }
+  },
+  "radius": {
+    "card": 20,
+    "button": 14,
+    "input": 16,
+    "tooltip": 8,
+    "panel": 12
+  },
+  "size": {
+    "touchMin": 48,
+    "navBar": 72
+  },
+  "space": {
+    "listHorizontal": 20,
+    "listVertical": 6,
+    "listMinVertical": 12,
+    "panel": 12,
+    "page": 16
+  },
+  "font": {
+    "small": 12,
+    "body": 14,
+    "bodyLarge": 16,
+    "title": 16,
+    "titleLarge": 22,
+    "headline": 24
+  },
+  "state": {
+    "waiting": "pending",
+    "error": "danger",
+    "success": "success",
+    "warning": "warning"
+  }
+}
