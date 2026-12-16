@@ -547,16 +547,18 @@ def test_unsupported_trusted_download_fails_closed(rawrepo, tmp_path):
 
 def test_spawn_does_not_publish_unowned_state(world, monkeypatch):
   world.ready()
-  before = (world.stage / git_stage.STATE).read_bytes()
   class Proc:
     def wait(self):
       pass
   def start(*args, **kwargs):
-    assert (world.stage / git_stage.STATE).read_bytes() == before
+    assert git_stage._locked(world.stage)
+    assert kwargs["pass_fds"]
+    assert git_stage.read_state(world.stage)["phase"] == "preparing"
+    assert git_stage.read_state(world.stage)["jobId"]
     return Proc()
   monkeypatch.setattr(git_stage.subprocess, 'Popen', start)
   git_stage.spawn(world.running, {'branch': 'dev'}, r=world.stage)
-  assert (world.stage / git_stage.STATE).read_bytes() == before
+  assert not git_stage._locked(world.stage)  # fake child did not inherit descriptor
 
 
 def test_zero_exit_no_payload_cannot_prepare_ready(world, monkeypatch):

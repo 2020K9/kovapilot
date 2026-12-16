@@ -27,6 +27,7 @@ KOVA kova_kovaweb_1216_fix1 (비서실장님 12/16 검토): 되돌림 보호 코
 다시(내용 해시·더한/무시 파일·서브모듈) → 어긋나면 안 바꿈.
 """
 import contextlib
+import errno
 import fcntl
 import hashlib
 import importlib.util
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 
 
@@ -266,12 +268,18 @@ module = runpy.run_path(sys.argv[1], run_name="kova_trusted_lfs")
 globals_ = module["pull"].__globals__
 git = globals_["git"]
 def safe_git(*args, **kwargs):
-  if args and args[0] == "update-index" and "--refresh" in args:
+  if "update-index" in args and any(a in ("--refresh", "--really-refresh") for a in args):
     return b""
   return git("-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args, **kwargs)
 globals_["git"] = safe_git
 globals_["install"] = lambda: None
-module["pull"](sys.argv[2])
+try:
+  module["pull"](sys.argv[2])
+except OSError as exc:
+  import errno
+  if exc.errno == errno.ENOSPC:
+    sys.exit(73)
+  raise
 '''
 
 
@@ -292,20 +300,36 @@ def _lfs(repo: Path, tmp: Path) -> str:
   if not client.is_file() or client.is_symlink() or client.resolve().is_relative_to(tmp.resolve()):
     raise StageFailed("lfsFailed", "trustedClientMissing")
   source = Path(git(repo, "rev-parse", "--absolute-git-dir").strip()) / "lfs" / "objects"
+  required = {oid: size for name, (_, oid, size, _) in pointers.items() if os.fsdecode(name) != exclude}
+  materialized = sum(size for name, (_, _, size, _) in pointers.items() if os.fsdecode(name) != exclude)
+  # All unique objects (cache copies OR downloads) coexist with their payload files.
+  if disk_free(tmp) < sum(required.values()) + materialized + MARGIN:
+    raise StageFailed("noSpace")
   if source.is_dir():
     # Copy, not hardlink: the trusted client's cache touch must not mutate running metadata.
     destination = Path(git(tmp, "rev-parse", "--absolute-git-dir").strip()) / "lfs" / "objects"
-    for _, oid, size, _ in pointers.values():
+    # Excluded-only objects need no copy; shared required OIDs still do.
+    copies = []
+    for oid, size in required.items():
       relative = Path(oid[:2], oid[2:4], oid)
       cached = source / relative
       if cached.is_file() and not cached.is_symlink() and cached.stat().st_size == size:
-        (destination / relative).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(cached, destination / relative)
+        copies.append((cached, destination / relative, size))
+    for cached, target, _ in copies:
+      try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(cached, target)
+      except OSError as exc:
+        if exc.errno == errno.ENOSPC:
+          raise StageFailed("noSpace") from exc
+        raise
   try:
     subprocess.run([sys.executable, "-I", "-c", LFS_PULL, str(client.resolve()), exclude], cwd=tmp,
                    check=True, capture_output=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0",
                    "GIT_NO_REPLACE_OBJECTS": "1"}, timeout=link_switch.LFS_TIMEOUT)
   except (subprocess.SubprocessError, OSError) as exc:
+    if (isinstance(exc, OSError) and exc.errno == errno.ENOSPC) or (isinstance(exc, subprocess.CalledProcessError) and exc.returncode == 73):
+      raise StageFailed("noSpace") from exc
     raise StageFailed("lfsFailed", "trustedClientFailed") from exc
   return exclude
 
@@ -506,7 +530,7 @@ def _check_files(folder: Path, commit: str, prefix: str, deadline: float, requir
 def check_candidate(folder, commit, tree, *, scratch, required_lfs=None) -> None:
   """The candidate check - the same at the end of prepare and right before boot swaps it in. Raises StageFailed: integrityFailed
   (detail: head, tree, trackedContent, trackedMode, trackedType, symlinkContent, untrackedFile, ignoredFile, lfsContent,
-  submoduleMissing, submoduleHead, gitError, timeout; path) or guardUnsupported (detail: guard_gap). Nothing in the folder
+  submoduleMissing, submoduleHead, gitError, timeout; path), lfsFailed (payloadMissing; path) or guardUnsupported (detail: guard_gap). Nothing in the folder
   is written; Git only reads objects/refs and labels rejected extras, never filters, hooks or fsmonitor/replace refs.
   - HEAD is the commit and its tree the recorded one;
   - every tracked file's raw Git blob hash, lstat type/executable bit and symlink target match the tree;
@@ -544,19 +568,29 @@ def _drop_stock_update(params) -> None:
   link_switch.drop_staged_update(params)
 
 
-def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None, tamper=None) -> dict:
+def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None, tamper=None, _lock_fd=None) -> dict:
   """Make the candidate of job {branch, commit or None (the branch head)}. Returns the final state."""
   repo, r = Path(repo), Path(r or root())
   r.mkdir(parents=True, exist_ok=True)
   branch, commit = job.get("branch"), job.get("commit")
   keep = {"branch": branch, "commit": commit}
-  with open(r / "lock", "a") as lock:
+  # Spawn transfers the same locked open-file description: no admission gap.
+  with (os.fdopen(_lock_fd, "a") if _lock_fd is not None else open(r / "lock", "a")) as lock:
     try:
       fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
       return {"phase": "failed", "reason": "busy", **keep}
     with _request_lock(r):
-      (r / "cancel").unlink(missing_ok=True)
+      admitted = read_state(r) or {}
+      keep["jobId"] = admitted.get("jobId") if _lock_fd is not None else uuid.uuid4().hex
+      if (r / "cancel").exists():
+        # Never erase a request acknowledged while this owner entered the gate.
+        (r / "cancel").unlink()
+        (r / RECORD).unlink(missing_ok=True)
+        _remove(r / NEXT)
+        state = {"phase": "cancelled", "reason": "cancelled", **keep}
+        write_state(state, r)
+        return state
       write_state({"phase": "preparing", "pid": os.getpid(), **keep}, r)
     tmp = r / TMP
     try:
@@ -606,7 +640,7 @@ def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None,
         _check_cancel(r)
         os.replace(tmp, r / NEXT)
         record = {"commit": target, "branch": branch, "tree": tree, "branchHead": head, "pinned": target != head,
-                  "beforeHead": link_switch.checkout(repo)[0]}
+                  "beforeHead": link_switch.checkout(repo)[0], "jobId": keep["jobId"]}
         _write_json(r / RECORD, record)  # last: only now is it the next boot's candidate
         os.sync()
         _drop_stock_update(params)
@@ -616,9 +650,9 @@ def prepare(repo, job, *, r=None, free=disk_free, size=folder_size, params=None,
     except StageFailed as exc:
       _remove(tmp)
       state = {"phase": "cancelled" if exc.reason == "cancelled" else "failed", **exc.fields(), **keep}
-    except (subprocess.SubprocessError, OSError, ValueError):
+    except (subprocess.SubprocessError, OSError, ValueError) as exc:
       _remove(tmp)
-      state = {"phase": "failed", "reason": "prepareFailed", **keep}
+      state = {"phase": "failed", "reason": "noSpace" if isinstance(exc, OSError) and exc.errno == errno.ENOSPC else "prepareFailed", **keep}
     with _request_lock(r):
       (r / "cancel").unlink(missing_ok=True)
       write_state(state, r)
@@ -652,18 +686,37 @@ def spawn(repo, job, *, python=sys.executable, r=None):
   """Start prepare in its own low-priority process (it outlives a gateway restart); no vehicle state is asked."""
   r = Path(r or root())
   r.mkdir(parents=True, exist_ok=True)
-  if _locked(r):
-    return None
-  prefix = ["nice", "-n", "19"]
-  if shutil.which("ionice"):
-    prefix += ["ionice", "-c", "3"]
-  env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", ROOT_ENV: str(r)}
-  with open(r / "prepare.log", "ab") as log:
-    proc = subprocess.Popen([*prefix, python, str(Path(__file__).resolve()), "prepare", str(repo), json.dumps(job)],
-                            cwd=str(r), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
-                            env=env)
-  threading.Thread(target=proc.wait, daemon=True).start()  # no zombie in the gateway
-  return proc
+  # Parent admits the job under the stage lock; pass_fds preserves ownership
+  # through nice/ionice and Python startup. Only this owner publishes preparing.
+  lock = open(r / "lock", "a")
+  try:
+    try:
+      fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+      return None
+    with _request_lock(r):
+      # A pre-admission request accepted against stale preparing state remains
+      # authoritative too; the child consumes it instead of clearing it here.
+      job_id = uuid.uuid4().hex
+      write_state({"phase": "preparing", "jobId": job_id, "branch": job.get("branch"), "commit": job.get("commit")}, r)
+    prefix = ["nice", "-n", "19"]
+    if shutil.which("ionice"):
+      prefix += ["ionice", "-c", "3"]
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", ROOT_ENV: str(r)}
+    with open(r / "prepare.log", "ab") as log:
+      try:
+        proc = subprocess.Popen([*prefix, python, str(Path(__file__).resolve()), "prepare", str(repo), json.dumps(job), str(lock.fileno())],
+                                cwd=str(r), stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                                env=env, pass_fds=(lock.fileno(),))
+      except OSError:
+        with _request_lock(r):
+          write_state({"phase": "failed", "reason": "prepareFailed", "jobId": job_id}, r)
+        raise
+    threading.Thread(target=proc.wait, daemon=True).start()
+    return proc
+  finally:
+    # LOCK_UN here would unlock the child's shared open-file description too.
+    lock.close()
 
 
 def _put_param(params_root, key: str, value: str) -> None:
@@ -688,7 +741,7 @@ def boot(repo, *, r=None, params_root=None) -> bool:
   """Put a ready candidate in place of the running folder (before anything runs from it). True: swapped (the launch script
   starts again from the new folder).
   KOVA kova_kovaweb_1216_fix1: the stage lock (prepare's) is held from the check to the renames - a busy lock leaves the
-  candidate for the next boot (bootDeferred); the candidate check of prepare is made again right before the swap
+  candidate for the next boot without writing state; the candidate check of prepare is made again right before the swap
   (check_candidate: a candidate changed after prepare, or one an older prepare made of a version without the guard, is not
   swapped in), and the running commit must read (the guard's way back is written from it)."""
   repo, r = Path(repo), Path(r or root())
@@ -819,7 +872,7 @@ def main(argv) -> int:
       print(f"kova stage boot: {exc}", file=sys.stderr)
       return 1
   if command == "prepare":
-    return 0 if prepare(repo, json.loads(argv[3]))["phase"] == "ready" else 1
+    return 0 if prepare(repo, json.loads(argv[3]), _lock_fd=int(argv[4]) if len(argv) > 4 else None)["phase"] == "ready" else 1
   if command == "rollback":
     return 0 if rollback(repo, argv[3] if len(argv) > 3 else "rollback", params=link_switch._params()) else 1
   if command == "watch":
