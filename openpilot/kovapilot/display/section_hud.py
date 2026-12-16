@@ -22,6 +22,7 @@ the set speed its text only; the comma 3/3X keeps its box as its set speed and l
 """
 import raylib_nb as rl
 
+from openpilot.kovapilot.display.limit_hud import overlaps
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -67,6 +68,10 @@ def _split_widest(font, lines: list[tuple[str, bool]]) -> list[tuple[str, bool]]
 
 
 class SectionHud:
+  # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '1. B'): as LimitHud.popup_ink — set by the comma four HUD; draw_mici draws nothing (the
+  # same box returned) while the personality popup is over the line. KOVA: 성향 글이 겹치면 구간 줄 안 그림(자리는 그대로).
+  popup_ink = None
+
   def __init__(self):
     self.sm = None  # its own SubMaster, made at the first draw
 
@@ -83,8 +88,10 @@ class SectionHud:
     except Exception:
       return None
 
-  def _draw(self, x: float, y: float, size: float, max_width: float, pieces: list[tuple[str, bool]], boxed: bool = True) -> rl.Rectangle:
-    """The line in its box at (x, y), its text only when not boxed (kova_sectionfix_1214_p2); returns the box (kova_sectionfix_1214)."""
+  def _draw(self, x: float, y: float, size: float, max_width: float, pieces: list[tuple[str, bool]], boxed: bool = True,
+            paint: bool = True) -> rl.Rectangle:
+    """The line in its box at (x, y), its text only when not boxed (kova_sectionfix_1214_p2); returns the box (kova_sectionfix_1214).
+    paint False: the box only, nothing drawn (kova_up10_1215 6부)."""
     font = gui_app.font(FontWeight.SEMI_BOLD)
     width = sum(measure_text_cached(font, text, int(size)).x for text, _ in pieces)
     if width > max_width:  # smaller rather than cut
@@ -94,6 +101,8 @@ class SectionHud:
     height = measure_text_cached(font, pieces[0][0], size).y
     pad = size * 0.3
     box = rl.Rectangle(x, y, sum(widths) + 2 * pad, height + pad)
+    if not paint:
+      return box
     if boxed:
       rl.draw_rectangle_rounded(box, 0.4, 8, BOX_COLOR)
     left = x + pad
@@ -103,10 +112,11 @@ class SectionHud:
     return box
 
   def _stack(self, x: float, y: float, width: float, height: float, top_size: int, pieces: list[tuple[str, bool]],
-             shadow: bool = False) -> rl.Rectangle | None:
+             shadow: bool = False, paint: bool = True) -> rl.Rectangle | None:
     """KOVA kova_sectionfix_1214: the pieces one per line (without their ' • ') in a box at (x, y) within width x height at the largest
     size up to top_size, or the widest piece broken at its last space when that fits larger; under MIN_SIZE both: nothing drawn (None).
-    shadow: no box, the set speed's drop shadow centered behind them (kova_sectionfix_1214_p2)."""
+    shadow: no box, the set speed's drop shadow centered behind them (kova_sectionfix_1214_p2). paint False: the box only, nothing
+    drawn (kova_up10_1215 6부)."""
     font = gui_app.font(FontWeight.SEMI_BOLD)
     lines = [(text.removeprefix(" • "), dim) for text, dim in pieces]
     best = None  # (size, lines, box, pad, line height): the larger size of the two, the pieces as they are first
@@ -120,6 +130,8 @@ class SectionHud:
     if best is None:
       return None
     size, stack, box, pad, line_height = best
+    if not paint:
+      return box
     if shadow:
       rl.draw_circle_gradient(rl.Vector2(box.x + box.width / 2, box.y + box.height / 2), SHADOW_RADIUS, SHADOW_COLOR, rl.BLANK)
     else:
@@ -147,7 +159,8 @@ class SectionHud:
     fit, the line under the set speed (MAX at y 109) as before, under the limit display (limit: its LimitHud) when that went under the
     set speed. Returns its box, [] outside a zone: the clock page (render_clock_top) hides the clock only while it overlaps it and puts
     route guidance below it. No box: the set speed's drop shadow behind, the line under the set speed its text only; not shown: read,
-    not drawn — the clock page without the set speed number or the limit display (kova_sectionfix_1214_p2)."""
+    not drawn — the clock page without the set speed number or the limit display (kova_sectionfix_1214_p2). kova_up10_1215 6부: nothing
+    drawn (the same box returned) while the personality popup (popup_ink) is over it."""
     if (pieces := section_pieces(self.section(ui_state), short=True)) and shown:
       set_kph = ui_state.sm['carState'].vCruiseCluster
       set_text = str(round(set_kph * (1.0 if ui_state.is_metric else 0.621371))) if 0 < set_kph < 255 else "–"
@@ -157,8 +170,21 @@ class SectionHud:
         x, y = rect.x + 9, rect.y + 156
       left = x + 136 + 8
       # kova_sectionfix_1214_p2: shadow True, boxed False (no box). KOVA: 까만 상자 없이 — 쌓으면 그림자, 물러선 한 줄은 글만.
-      box = self._stack(left, y, rect.x + rect.width - RIGHT_MARGIN - left, min(112, rect.y + rect.height - y), 28, pieces, True)
+      stack = (left, y, rect.x + rect.width - RIGHT_MARGIN - left, min(112, rect.y + rect.height - y), 28, pieces, True)
+
+      def line(paint: bool = True) -> rl.Rectangle:  # the line under the set speed when the stack does not fit (as before)
+        top = rect.y + (156 + 112 if under and limit.shown(ui_state) is not None else 150)
+        return self._draw(rect.x + 9, top, 28, rect.width - 18, pieces, False, paint)
+      # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '1. B'): while the popup is drawn, its place first, drawn unless the popup is over it.
+      # KOVA: 성향 글이 그려지는 동안엔 자리를 먼저 재고, 그 위에 있으면 안 그림.
+      popup = self.popup_ink(rect) if self.popup_ink is not None else []
+      if popup:
+        box = self._stack(*stack, False)
+        box = line(False) if box is None else box
+        if any(overlaps(over, box) for over in popup):
+          return [box]
+      box = self._stack(*stack)
       if box is None:
-        box = self._draw(rect.x + 9, rect.y + (156 + 112 if under and limit.shown(ui_state) is not None else 150), 28, rect.width - 18, pieces, False)
+        box = line()
       return [box]
     return []

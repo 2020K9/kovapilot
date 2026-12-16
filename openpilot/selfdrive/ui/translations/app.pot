@@ -764,6 +764,11 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+# KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '2. B'): the driving personality description as our levels drive
+#: openpilot/selfdrive/ui/layouts/settings/toggles.py
+msgid "Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows farther back than Standard, with gentler acceleration. Relaxed+ (cars with four distance steps) follows farthest back, with the gentlest acceleration. On supported cars, you can cycle through these personalities with your steering wheel distance button."
+msgstr ""
+
 #: openpilot/selfdrive/ui/layouts/settings/toggles.py
 msgid "Relaxed"
 msgstr ""

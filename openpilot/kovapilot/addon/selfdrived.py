@@ -24,7 +24,8 @@ from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
 from openpilot.kovapilot.bridges.steer_yield import steer_yield_alert, steer_yield_frames  # KOVA kova_teslasoftovimpl_1211
-from openpilot.kovapilot.config.longitudinal_personality import CruiseGapLevels, clamp_personality, get_longitudinal_personality
+from openpilot.kovapilot.config.longitudinal_personality import (CruiseGapLevels, clamp_personality, get_longitudinal_personality,
+                                                              normalize_longitudinal_personality)
 from openpilot.kovapilot.config.parked_setting import stopped_in_park
 from openpilot.kovapilot.engagement.park_cancel_hold import (DASHCAM_MODE_PARAM, ParkCancelHold, ParkCancelHoldInputs,
                                                              dashcam_mode_after_hold)
@@ -94,6 +95,8 @@ class SelfdriveDAddon:
   # KOVA kova_teslasoftovimpl_1211 (janpoo 12/11 18:44:20 '3.A'): carState steps in a row of the steering pause with comma steering (update_events)
   # KOVA: 쉼·콤마 조향이 이어진 걸음 수
   steer_yield_frames = 0
+  # KOVA kova_up10_1215 7부 (#39566): the raw LongitudinalPersonality param params_thread saw last (also set in __init__)
+  _personality_param = None
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -257,6 +260,15 @@ class SelfdriveDAddon:
     self.personality = personality
     self.params.put('LongitudinalPersonality', self.personality)
     self.events.add(EventName.personalityChanged)
+
+  def _kova_personality_param(self, personality) -> None:
+    """KOVA kova_up10_1215 7부 (janpoo 12/16 18:44:28 '성향 깜빡임 고침 A', comma #39566 3bf769c86): params_thread calls this only
+    when the raw LongitudinalPersonality param changed (the stock two lines before the call), so a distance button press is not undone
+    by a read from before its write. It takes the value as our level — a wrong value or moreRelaxed on a three level car as standard —
+    never the raw value (the 100 Hz step reads LONGITUDINAL_PERSONALITY_MAP[self.personality]); the param is read once.
+    KOVA: 파라미터 날 값이 바뀐 때만, 우리 칸 값으로(틀린 값·세 칸 차의 넷째 칸 → 표준)."""
+    self._personality_param = personality
+    self.personality = clamp_personality(normalize_longitudinal_personality(personality), self.gap_levels.levels)
 
   def _kova_car_state_mono(self, car_state_msg) -> None:
     if car_state_msg:

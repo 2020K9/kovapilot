@@ -20,7 +20,10 @@ class DrivingLayoutMici(NavScroller):
                                                    PERSONALITY_OPTIONS[:ui_state.personality_levels],
                                                    description="Standard is recommended.\n" +
                                                                "Aggressive follows closer, with firmer gas and braking.\n" +
-                                                               "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
+                                                               # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '2. B'): relaxed and the
+                                                               # fourth as they drive. KOVA: 편안·넷째 칸 = 우리 동작대로.
+                                                               "Relaxed follows farther back than Standard, with gentler acceleration.\n" +
+                                                               "More relaxed follows farthest back, with the gentlest acceleration.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
