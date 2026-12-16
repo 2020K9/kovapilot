@@ -105,14 +105,16 @@ class HudRenderer(Widget):
 
     if self.is_cruise_available:
       self._draw_set_speed(rect)
+
+    self._draw_current_speed(rect)
+    # KOVA kova_up10_1215 5부: at the end of the stock _render (hook), with the set speed box; apart from the current speed in the middle.
+    if self.is_cruise_available:
       # KOVA kova_limithudimpl_1211 (janpoo 12/11 08:15:59 '4.', 09:13:08 '3. A'): the comma target and its reason in a box right of
       # the set speed while a deceleration target or the road limit holds it. KOVA: 제한 동안 설정 속도 옆에 목표·까닭(설정 숫자 손 0).
       self._kova_limit.draw_big(rect, ui_state)
       # KOVA kova_sectionavgimpl_1213 (janpoo 12/13 10:05:12 '7.B'): the section zone average line under the set speed box while in a
       # zone, the target dim (stage 1 shown only). KOVA: 구간 안일 때 설정 속도 밑에 평균·남은 거리·목표(흐리게).
       self._kova_section.draw_big(rect, ui_state)
-
-    self._draw_current_speed(rect)
 
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
