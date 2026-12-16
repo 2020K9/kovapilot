@@ -86,7 +86,8 @@ function settingRow(setting, revision) {
   const badges = document.createElement("div");
   const timing = document.createElement("span");
   timing.className = "kw-badge" + (setting.applyTiming === "reboot" ? " reboot" : "");
-  timing.textContent = setting.applyTiming === "reboot" ? "재부팅 후" : "즉시";
+  const offAtOnce = setting.applyTiming === "reboot" && (setting.immediateValues || []).length > 0;
+  timing.textContent = setting.applyTiming === "reboot" ? (offAtOnce ? "재부팅 후 · 끄기는 바로" : "재부팅 후") : "즉시";
   badges.appendChild(timing);
   if (setting.reserved !== null && setting.reserved !== undefined) {
     const reserved = document.createElement("span");
@@ -253,6 +254,10 @@ function renderNetwork(doc) {
   box.className = "kw-state " + (vpn.state === "connected" ? "success" : vpn.state === "installFailed" ? "error" : "waiting");
   show($("kw-vpn-login"), Boolean(vpn.loginUrl));
   if (vpn.loginUrl) $("kw-vpn-url").href = vpn.loginUrl;
+  const state = vpn.state;
+  show($("kw-vpn-connect"), state === "stopped" || state === "needsLogin" || state === "starting");
+  show($("kw-vpn-stop"), state === "connected" || state === "authorizing" || state === "approvalRequired");
+  show($("kw-vpn-disconnect"), ["connected", "authorizing", "approvalRequired", "stopped", "starting", "gatewayUnavailable"].includes(state));
   const lab = doc.lab || {};
   const keyText = { installed: "연구실 키 있음", missing: "연구실 키 없음", outdated: "옛 연구실 키 — 넣기를 누르면 바꿈" };
   $("kw-lab").textContent = lab.error ? lab.error : !lab.key ? "쓸 수 없음" :
