@@ -12,6 +12,7 @@ from opendbc.car.interfaces import ACCEL_MIN
 from opendbc.car.structs import car
 
 import openpilot.kovapilot.bridges.launch_runtime as lr
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.bridges.launch_runtime import LaunchRuntime, model_end_speed
@@ -213,7 +214,7 @@ def test_path_going_too_short_or_at_5_mps_is_not_going():
   rows = drive(model=lambda t, v: (True, 0.02, 6.0 if t_on - 1e-9 <= t < t_on + 0.15 - 1e-9 else 3.0), seconds=8.0)
   assert LeadGoState.following not in {r["lg"] for r in rows}
   # an unusable path (short list) never goes
-  sm = {"modelV2": log.ModelDataV2.new_message()}
+  sm = {"modelV2": no_model_leads(log.ModelDataV2.new_message())}
   assert model_end_speed(sm) != model_end_speed(sm)  # nan
   m = sm["modelV2"]
   m.velocity = {"x": [6.0] * (ModelConstants.IDX_N - 1)}

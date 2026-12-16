@@ -24,6 +24,7 @@ from opendbc.car.hyundai.radar_interface import SCC_TRACK_ID
 from opendbc.car.interfaces import ACCEL_MIN
 from opendbc.car.structs import car
 
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log, messaging
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.gateway import radar_objects as ro
@@ -228,7 +229,7 @@ def planner_sm(lead, v_ego, engaged=True):
     "controlsState": log.ControlsState.new_message(longControlState="pid" if engaged else "off"),
     "selfdriveState": log.SelfdriveState.new_message(enabled=engaged, active=engaged),
     "radarState": log.RadarState.new_message(leadOne=lead),
-    "modelV2": log.ModelDataV2.new_message(),
+    "modelV2": no_model_leads(log.ModelDataV2.new_message()),
     "vehicleParameters": SimpleNamespace(roll=0.0),
   }
   sm["carState"].cruiseState.enabled = engaged
@@ -289,7 +290,7 @@ def controls_cc(plan_flag, override=False, enabled=True):
   c = object.__new__(controlsd.Controls)
   c.CP = car.CarParams.new_message(steerControlType="angle", openpilotLongitudinalControl=True)
   lp = SimpleNamespace(stiffnessFactor=1.0, steerRatio=14.0, angleOffsetDeg=0.0, roll=0.0)
-  model = log.ModelDataV2.new_message()
+  model = no_model_leads(log.ModelDataV2.new_message())
   ss = log.SelfdriveState.new_message(enabled=enabled, active=enabled)
   CS = car.CarState.new_message(gearShifter="drive", vEgo=20.0, vCruise=80.0)
   events = [SimpleNamespace(overrideLongitudinal=True)] if override else []

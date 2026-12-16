@@ -12,6 +12,7 @@ import pytest
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
 from opendbc.car.structs import car
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
@@ -82,10 +83,10 @@ class Scene:
               if "lead" in others else log.RadarState.LeadData())
       sm = {
         "radarState": log.RadarState(leadOne=lead),
-        "modelV2": log.ModelDataV2(action={"desiredAcceleration": self.model_accel},
+        "modelV2": no_model_leads(log.ModelDataV2(action={"desiredAcceleration": self.model_accel},
                                    laneLines=[{"x": LINE_X, "y": y} for y in LINES],
                                    meta={"laneChangeState": "preLaneChange" if waiting else ("laneChangeStarting" if blinker else "off"),
-                                         "laneChangeDirection": self.side if blinker else "none"}),
+                                         "laneChangeDirection": self.side if blinker else "none"})),
         "carState": car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=self.cruise / KPH, gasPressed=gas,
                                  leftBlinker=blinker and self.side == "left", rightBlinker=blinker and self.side == "right",
                                  cruiseState={"enabled": True}, sideCells=cells),

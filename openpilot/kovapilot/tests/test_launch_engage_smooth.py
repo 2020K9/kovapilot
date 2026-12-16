@@ -8,6 +8,7 @@ import pytest
 from opendbc.car.honda.interface import CarInterface
 from opendbc.car.honda.values import CAR
 from opendbc.car.structs import car
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
@@ -17,7 +18,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPl
 
 
 def _messages(v, a, v_cruise_kph, released):
-  model = log.ModelDataV2()
+  model = no_model_leads(log.ModelDataV2())
   model.action.desiredAcceleration = float(a + 0.5)  # like longitudinal_maneuvers: the model does not bind
   return {
     "radarState": log.RadarState(),

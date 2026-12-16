@@ -19,6 +19,7 @@ from opendbc.car.hyundai.radar_interface import SCC_TRACK_ID
 from opendbc.car.interfaces import ACCEL_MAX, ACCEL_MIN
 from opendbc.car.structs import car
 
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal import stopped_scc_lead as ssl
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
@@ -126,7 +127,7 @@ def planner_sm(lead, v_ego, engaged=True):
     "controlsState": log.ControlsState.new_message(longControlState="pid" if engaged else "off"),
     "selfdriveState": log.SelfdriveState.new_message(enabled=engaged, active=engaged),
     "radarState": log.RadarState.new_message(leadOne=lead),
-    "modelV2": log.ModelDataV2.new_message(),
+    "modelV2": no_model_leads(log.ModelDataV2.new_message()),
     "vehicleParameters": SimpleNamespace(roll=0.0),
   }
   sm["carState"].cruiseState.enabled = engaged

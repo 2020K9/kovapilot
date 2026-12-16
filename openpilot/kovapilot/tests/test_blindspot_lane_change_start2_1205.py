@@ -38,6 +38,7 @@ import numpy as np
 import pytest
 
 from opendbc.car.structs import car
+from openpilot.kovapilot.tests.model_leads import no_model_leads  # kova_up10_1215 4부: comma 1.0 leadsV3 (model sees no lead)
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.kovapilot.lateral.auto_lane_change import (MODE_AUTO, MODE_NUDGE, RETURN_FEEDBACK_KD, RETURN_FEEDBACK_KP,
@@ -515,10 +516,10 @@ class SpeedScene:
               if "lead" in others else log.RadarState.LeadData())
       sm = {
         "radarState": log.RadarState(leadOne=lead),
-        "modelV2": log.ModelDataV2(action={"desiredAcceleration": self.model_accel},
+        "modelV2": no_model_leads(log.ModelDataV2(action={"desiredAcceleration": self.model_accel},
                                    laneLines=[{"x": LINE_X, "y": y} for y in lines],
                                    orientationRate={"t": [0.0, 1.0, 2.0, 3.0, 4.0], "x": [0.0] * 5, "y": [0.0] * 5, "z": [0.0] * 5},
-                                   meta={"laneChangeState": state, "laneChangeDirection": direction, "kovaAutoLaneChange": auto}),
+                                   meta={"laneChangeState": state, "laneChangeDirection": direction, "kovaAutoLaneChange": auto})),
         "carState": car.CarState(vEgo=v, aEgo=a, standstill=v < 0.01, vCruise=self.cruise / KPH, leftBlinker=True,
                                  rightBlinker=False, leftBlindspot=bsm, blindspotFresh=True, cruiseState={"enabled": True},
                                  sideCells=sc),
