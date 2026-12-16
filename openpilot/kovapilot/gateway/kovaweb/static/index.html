@@ -83,6 +83,16 @@
     </div>
   </section>
 
+  <section id="kw-models" class="kw-hidden" data-part="models">
+    <div class="kw-card">
+      <h2>주행 모델(eGPU)</h2>
+      <p id="kw-models-current" class="kw-muted"></p>
+      <p class="kw-muted kw-small">고른 모델은 받은 뒤 다음 시동 때 작동합니다(모델 서비스 규칙 그대로).</p>
+      <p><button id="kw-models-unschedule" class="kw-danger kw-hidden">다음 시동 예약 취소</button></p>
+    </div>
+    <div class="kw-card" id="kw-models-list"></div>
+  </section>
+
   <section id="kw-device" class="kw-hidden" data-part="device">
     <div class="kw-card">
       <h2>재시작</h2>
@@ -99,6 +109,7 @@
   <button data-tab="settings">설정</button>
   <button data-tab="git">Git</button>
   <button data-tab="network">네트워크</button>
+  <button data-tab="models">모델</button>
   <button data-tab="device">기기</button>
 </nav>
 </body>

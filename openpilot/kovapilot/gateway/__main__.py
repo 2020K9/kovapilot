@@ -191,6 +191,9 @@ def main() -> None:
     from openpilot.kovapilot.gateway.kovaweb.network import network_part
     web_parts.append(network_part(tailscale=tailscale if not PC else None, lab=lab_access))
     web_parts.append(device_part(device_restart))
+    # the eGPU model choice, KovaLink reads it only now (kovaweb/models.py)
+    from openpilot.kovapilot.gateway.kovaweb.models import models_part
+    web_parts.append(models_part(models))
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
                              device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None

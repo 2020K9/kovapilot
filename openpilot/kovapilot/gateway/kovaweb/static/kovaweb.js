@@ -273,6 +273,64 @@ async function labInstall() {
 }
 
 // ---- device ----
+function requestId() {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renderModels(doc) {
+  kw.models = doc;
+  const current = doc.current || {};
+  const next = doc.next;
+  $("kw-models-current").textContent = "지금: " + (current.displayName || current.modelId || "기본 모델") +
+    (next ? " · 다음 시동: " + (next.displayName || next.modelId) : "");
+  const unschedule = doc.actions && doc.actions.unschedule;
+  show($("kw-models-unschedule"), Boolean(next && unschedule && unschedule.allowed));
+  const list = $("kw-models-list");
+  list.replaceChildren();
+  for (const m of doc.models || []) {
+    const row = document.createElement("div");
+    row.className = "kw-row";
+    const text = document.createElement("div");
+    text.className = "kw-grow";
+    const name = document.createElement("div");
+    name.className = "kw-name";
+    name.textContent = m.displayName + " " + m.version;
+    const note = document.createElement("div");
+    note.className = "kw-small kw-muted";
+    note.textContent = (m.isCurrent ? "지금 · " : "") + (m.isNext ? "다음 시동 · " : "") + (m.stored ? "받아 둠" : "안 받음") +
+      (m.request && !m.request.allowed && m.request.reason ? " · " + m.request.reason : "");
+    text.append(name, note);
+    const pick = document.createElement("button");
+    pick.textContent = "다음 시동 때 이 모델";
+    pick.disabled = !(m.request && (m.request.allowed || m.request.meteredConsentAllowed)) || m.isNext;
+    pick.addEventListener("click", () => modelRequest(m));
+    row.append(text, pick);
+    list.appendChild(row);
+  }
+}
+
+async function loadModels() { renderModels(await api("/api/models")); }
+
+async function modelRequest(m) {
+  if (m.request.meteredConsentAllowed && !window.confirm("데이터 요금이 나가는 망입니다. 그래도 받을까요?")) return;
+  try {
+    await api("/api/models/request", { requestId: requestId(), expectedRevision: kw.models.revision, modelId: m.modelId,
+      sha256: m.sha256, schedule: true, allowMetered: Boolean(m.request.meteredConsentAllowed) });
+    message("요청했습니다. 받은 뒤 다음 시동 때 작동합니다.", "success");
+  } catch (e) { message(e.message, "error"); }
+  await loadModels().catch(() => {});
+}
+
+async function modelUnschedule() {
+  try {
+    await api("/api/models/unschedule", { requestId: requestId(), expectedRevision: kw.models.revision });
+    message("다음 시동 예약을 취소했습니다.", "success");
+  } catch (e) { message(e.message, "error"); }
+  await loadModels().catch(() => {});
+}
+
 async function restart() {
   if (!window.confirm("지금 콤마를 재시작할까요? 주행 중이면 조향·가감속이 곧바로 끝납니다.")) return;
   try { await api("/api/device/restart", { confirm: true }); message("재시작을 요청했습니다.", "success"); }
@@ -296,6 +354,7 @@ async function openTab(tab) {
     if (tab === "settings") await loadSettings();
     else if (tab === "git") await loadGit(false);
     else if (tab === "network") await loadNetwork();
+    else if (tab === "models") await loadModels();
   } catch (e) {
     if (e.status === 401) await refreshSession(); else message(e.message, "error");
   }
@@ -316,7 +375,7 @@ async function refreshSession() {
     show($("kw-pair-start"), parts.has("owner"));
     return;
   }
-  const first = parts.has(kw.tab) ? kw.tab : ["settings", "git", "network", "device"].find((t) => parts.has(t));
+  const first = parts.has(kw.tab) ? kw.tab : ["settings", "git", "network", "models", "device"].find((t) => parts.has(t));
   if (first) await openTab(first);
 }
 
@@ -332,6 +391,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("kw-vpn-disconnect").addEventListener("click", () => vpn("disconnect"));
   $("kw-lab-install").addEventListener("click", labInstall);
   $("kw-restart").addEventListener("click", restart);
+  $("kw-models-unschedule").addEventListener("click", modelUnschedule);
   $("kw-logout").addEventListener("click", logout);
   for (const button of document.querySelectorAll("nav.kw-nav button")) button.addEventListener("click", () => openTab(button.dataset.tab));
   refreshSession().catch((e) => message(e.message, "error"));
