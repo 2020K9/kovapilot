@@ -939,7 +939,10 @@ class KovaParamsStore:
       else:
         state.pop(PENDING, None)
       state["revision"] += 1
-      self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+      # KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4]): the save stands only once KovaParams reads back as written - one that does not
+      # (Params.put returned without writing) is a failed save (KovaParamsWriteFailed, kovaweb 503) with the revision not moved
+      put_verified(lambda: self._backend.put(KOVA_PARAMS_KEY, state, block=True), lambda: self._backend.get(KOVA_PARAMS_KEY), state,
+                   KOVA_PARAMS_KEY)
       return self.web_state()
 
   def save_now(self, key: str, value: Any, expected_revision: int) -> dict[str, Any]:
@@ -985,6 +988,9 @@ class KovaParamsStore:
     (the outside change, one that undo() can put back), then the next revision (+1, once). When apply or the revision write
     fails, undo() puts the outside value back and the revision stays. after() (what cannot be put back, such as dropping a
     downloaded update) runs only once the revision is written; its errors are not raised.
+    KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4]): apply() and undo() read their outside value back (AutoUpdate.save) and the
+    revision reads back (_write) - so after() runs only once both read back; an undo() that does not read back raises
+    KovaParamsWriteFailed putBackFailed (the outside value changed, the revision did not).
     KOVA: revision 확인 → 곡일 → revision 올림을 잠금 하나 안에서 — 진 요청은 곡일 0, 실패면 되돌림."""
     with self._lock:
       started = []
@@ -994,9 +1000,12 @@ class KovaParamsStore:
         apply()
       try:
         result = self._write(expected_revision, change)
-      except BaseException:
+      except BaseException as exc:
         if started:
-          undo()
+          try:
+            undo()
+          except Exception as undo_exc:
+            raise KovaParamsWriteFailed(f"not saved, and the outside value could not be put back: {undo_exc}", "putBackFailed") from exc
         raise
       if after is not None:
         with contextlib.suppress(Exception):

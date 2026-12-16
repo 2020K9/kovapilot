@@ -102,6 +102,14 @@ const RESERVED_APPLY = {
   journalUnreadable: "예약 반영 기록을 읽지 못했습니다 — 재부팅해 주세요(다음 부팅에 예약값으로 다시 맞춥니다)",
   unverified: "예약 반영 결과를 다시 읽지 못했습니다 — 재부팅해 주세요",
 };
+// KOVA kova_kovaweb_1216_fix3 [검토 고침 S4]: a save that did not read back (settings save/cancel 503 save_failed - the reason is
+// kova_params.WRITE_FAILED_REASONS; storage_failed: the comma storage raised)
+const SAVE_FAILED = {
+  notSaved: "저장하지 못했습니다 — 콤마 저장소에 써지지 않았습니다(바뀐 것 없음). 다시 해 주세요.",
+  notReadBack: "저장했는지 다시 읽지 못했습니다 — 지금 값을 다시 읽었습니다.",
+  putBackFailed: "저장하지 못했고 바꾸던 값을 되돌리지도 못했습니다 — 지금 값을 다시 읽었습니다.",
+  storageFailed: "콤마 저장소를 읽거나 쓰지 못했습니다 — 다시 해 주세요.",
+};
 
 // ---- login (owner registration) ----
 async function pairStart() {
@@ -244,6 +252,13 @@ function renderSettings(doc) {
 
 async function loadSettings() { renderSettings(await api("/api/settings")); }
 
+// KOVA kova_kovaweb_1216_fix3 [검토 고침 S4]: a save the comma did not write (503) - its line, then the page reads what is saved now
+async function saveFailed(e) {
+  const reason = e.code === "save_failed" ? e.data && e.data.error && e.data.error.reason : "storageFailed";
+  message(SAVE_FAILED[reason] || SAVE_FAILED.storageFailed, "error");
+  try { await loadSettings(); } catch (err) { /* the line above stays */ }
+}
+
 async function saveSetting(key, value) {
   try {
     const doc = await api("/api/settings/save", { key: key, value: value, expectedRevision: kw.settings.revision });
@@ -251,6 +266,7 @@ async function saveSetting(key, value) {
     message(doc.applied === "reboot" ? "예약했습니다. 다음 재부팅 때 적용됩니다." : "저장했습니다. 바로 적용됩니다.", "success");
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
+    else if (e.status === 503) await saveFailed(e);
     else message(e.message, "error");
   }
 }
@@ -262,6 +278,7 @@ async function cancelSetting(key) {
     message("예약을 취소했습니다.", "success");
   } catch (e) {
     if (e.status === 409) { message("다른 곳에서 먼저 바뀌었습니다. 다시 읽었습니다.", "warning"); await loadSettings(); }
+    else if (e.status === 503) await saveFailed(e);
     else message(e.message, "error");
   }
 }

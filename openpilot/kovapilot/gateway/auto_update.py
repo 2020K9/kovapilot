@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from openpilot.kovapilot.config.kova_params import (WEB_ONLY_FIELDS, KovaParamsApplyPolicyError, KovaParamsRevisionConflict,
-                                                   KovaParamsValidationError, bundled_setting)
+                                                   KovaParamsValidationError, bundled_setting, put_verified)
 
 KEY = "software.auto_update"
 PARAM = "DisableUpdates"
@@ -120,7 +120,11 @@ class AutoUpdate:
 
   def save(self, value: int, expected_value: int | None = None, *, authorized=True, drop_staged=True) -> None:
     """KOVA kova_kovaweb_1216_fix1: drop_staged False leaves the downloaded update to drop_staged() (kovaweb drops it once the
-    revision is written, so a refused or failed save never drops it)."""
+    revision is written, so a refused or failed save never drops it).
+    KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4], 비서실장님 12/16 20:0x 재현 — a DisableUpdates write that returned without writing
+    answered 'immediate' and dropped the downloaded update with automatic updates still on): DisableUpdates is read back the way
+    updated reads it (Params.get_bool) before anything else; one that does not read back raises KovaParamsWriteFailed and nothing
+    is dropped. KOVA: DisableUpdates 를 다시 읽어 기대값일 때만 그다음(받아 둔 업데이트 버리기)."""
     if not authorized:
       raise KovaParamsApplyPolicyError("automatic updates are changed by the registered phone")
     if type(value) is not int or value not in (0, 1) or (expected_value is not None and
@@ -128,7 +132,7 @@ class AutoUpdate:
       raise KovaParamsValidationError("expected integer values 0 or 1")
     if expected_value is not None and int(self.enabled()) != expected_value:
       raise KovaParamsRevisionConflict("automatic update preference changed")
-    self.params.put_bool(PARAM, value == 0, block=True)
+    put_verified(lambda: self.params.put_bool(PARAM, value == 0, block=True), lambda: self.params.get_bool(PARAM), value == 0, PARAM)
     if value == 0 and drop_staged:
       self.drop_staged()
 

@@ -17,7 +17,7 @@ import asyncio
 from aiohttp import web
 
 from openpilot.kovapilot.config.kova_params import (KovaParamsApplyPolicyError, KovaParamsReadOnlyError, KovaParamsRevisionConflict,
-                                                   KovaParamsValidationError, stored_in_kova_params)
+                                                   KovaParamsValidationError, KovaParamsWriteFailed, stored_in_kova_params)
 from openpilot.kovapilot.gateway.auto_update import KEY as AUTO_UPDATE_KEY
 from openpilot.kovapilot.gateway.kovaweb.app import answer, error, read_json
 from openpilot.kovapilot.gateway.native_longitudinal import KEY as NATIVE_KEY, PARAM as NATIVE_PARAM
@@ -96,7 +96,13 @@ class WebSettings:
       def undo():
         if before and int(auto_update.enabled()) != before[0]:
           auto_update.save(before[0], None, authorized=True, drop_staged=False)
-      self.store.save_elsewhere(expected_revision, apply, undo, auto_update.drop_staged if value == 0 else None)
+
+      def after():
+        # KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4]): what cannot be put back goes only once both read back again - updates off
+        # (DisableUpdates) and the next revision
+        if not auto_update.enabled() and self.store.web_state()["revision"] == expected_revision + 1:
+          auto_update.drop_staged()
+      self.store.save_elsewhere(expected_revision, apply, undo, after if value == 0 else None)
       return "immediate"
     if setting.get("applyTiming", "reboot") == "immediate" or value in setting.get("immediateValues", ()):
       self.store.save_now(key, value, expected_revision)
@@ -126,6 +132,12 @@ def settings_part(store, *, native=None, auto_update=None):
       return error(403, "update_forbidden", str(exc))
     except KovaParamsValidationError as exc:
       return error(400, "invalid_value", str(exc))
+    except KovaParamsWriteFailed as exc:
+      # KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4]): a save that does not read back - not saved (the page reads again)
+      return error(503, "save_failed", str(exc), reason=exc.reason)
+    except OSError as exc:
+      # KOVA kova_kovaweb_1216_fix3: the comma storage raised (a write that did not land reads back as before)
+      return error(503, "storage_failed", str(exc))
 
   async def get_settings(request: web.Request) -> web.Response:
     result = await run(settings.document)
