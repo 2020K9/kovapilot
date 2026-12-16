@@ -334,11 +334,69 @@ function renderNetwork(doc) {
     (keyText[lab.key.state] || lab.key.state) + (lab.ssh && lab.ssh.enabled ? " · SSH 켜짐" : " · SSH 꺼짐");
 }
 
-async function loadNetwork() { renderNetwork(await api("/api/network")); }
+async function loadNetwork() {
+  const doc = await api("/api/network");
+  renderNetwork(doc);
+  watchVpn(doc);
+}
+
+// KOVA kova_kovaweb_1216_fix2 [인증 고침 A2] (비서실장님 코드 검토): the VPN moves on after an answer - Tailscale's login address
+// comes later. While the state is one of VPN_WAITING without a login address the page reads it again every VPN_POLL.everyMs, up to
+// VPN_POLL.limitMs; it stops at a login address, at any other state, on an error, off this tab or logged out. Back on the page
+// (visibilitychange, focus) it reads it at once. The login address stays a link the user opens (never opened by itself).
+// KOVA: VPN 기다림 상태면 2초마다 최대 2분 다시 읽음 · 로그인 주소·다른 상태·오류면 멈춤 · 돌아오면 새로 읽음.
+const VPN_WAITING = ["authorizing", "starting", "approvalRequired"];
+const VPN_POLL = { everyMs: 2000, limitMs: 120000 };
+const vpnWatch = { timer: null, until: 0, reading: false };
+
+function vpnWaiting(doc) {
+  const v = doc && doc.vpn;
+  return Boolean(v && VPN_WAITING.includes(v.state) && !v.loginUrl);
+}
+
+function stopVpnWatch() {
+  if (vpnWatch.timer !== null) clearTimeout(vpnWatch.timer);
+  vpnWatch.timer = null;
+}
+
+function watchVpn(doc) {
+  stopVpnWatch();
+  if (!vpnWaiting(doc)) return;
+  vpnWatch.until = Date.now() + VPN_POLL.limitMs;
+  vpnWatch.timer = setTimeout(vpnTick, VPN_POLL.everyMs);
+}
+
+async function vpnTick() {
+  vpnWatch.timer = null;
+  if (kw.tab !== "network" || !kw.session || !kw.session.loggedIn || Date.now() >= vpnWatch.until) return;
+  let doc;
+  try {
+    doc = await api("/api/network");
+  } catch (e) {
+    if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error");
+    return;
+  }
+  if (kw.tab !== "network") return;
+  renderNetwork(doc);
+  if (vpnWaiting(doc) && Date.now() < vpnWatch.until) vpnWatch.timer = setTimeout(vpnTick, VPN_POLL.everyMs);
+}
+
+async function networkBack() {
+  if (document.visibilityState !== "visible" || kw.tab !== "network" || !kw.session || !kw.session.loggedIn || vpnWatch.reading) return;
+  vpnWatch.reading = true;
+  try { await loadNetwork(); }
+  catch (e) { if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error"); }
+  finally { vpnWatch.reading = false; }
+}
 
 async function vpn(action) {
   if (action === "disconnect" && !window.confirm("VPN 등록을 지웁니다. 다시 쓰려면 새로 로그인해야 합니다. 계속할까요?")) return;
-  try { renderNetwork(await api("/api/vpn/" + action, {})); message("VPN: 요청했습니다.", "success"); }
+  try {
+    const doc = await api("/api/vpn/" + action, {});
+    renderNetwork(doc);
+    watchVpn(doc);
+    message("VPN: 요청했습니다.", "success");
+  }
   catch (e) { message(e.message, "error"); }
 }
 
@@ -420,6 +478,7 @@ async function logout() {
 // ---- tabs ----
 async function openTab(tab) {
   kw.tab = tab;
+  stopVpnWatch();
   for (const button of document.querySelectorAll("nav.kw-nav button")) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   }
@@ -446,6 +505,7 @@ async function refreshSession() {
   const parts = new Set(kw.session.parts || []);
   for (const button of document.querySelectorAll("nav.kw-nav button")) show(button, parts.has(button.dataset.tab));
   if (!loggedIn) {
+    stopVpnWatch();
     for (const section of document.querySelectorAll("section[data-part]")) show(section, false);
     show($("kw-pair-start"), parts.has("owner"));
     return;
@@ -469,5 +529,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("kw-models-unschedule").addEventListener("click", modelUnschedule);
   $("kw-logout").addEventListener("click", logout);
   for (const button of document.querySelectorAll("nav.kw-nav button")) button.addEventListener("click", () => openTab(button.dataset.tab));
+  document.addEventListener("visibilitychange", networkBack);
+  window.addEventListener("focus", networkBack);
   refreshSession().catch((e) => message(e.message, "error"));
 });
