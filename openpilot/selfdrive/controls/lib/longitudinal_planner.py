@@ -15,7 +15,7 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDX
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
-from openpilot.kovapilot.addon.longitudinal_planner import PlannerAddon, kova_cruise_target  # KOVA: kovapilot/addon/longitudinal_planner.py
+from openpilot.kovapilot.addon.longitudinal_planner import PlannerAddon  # KOVA: kovapilot/addon/longitudinal_planner.py
 from openpilot.kovapilot.addon.longitudinal_planner import AGGRESSIVE_ACCEL_BOOST, A_SPEED_CAP_MIN, CRUISE_ACCEL_RESPONSE_TIME  # noqa: F401  # KOVA
 from openpilot.kovapilot.addon.longitudinal_planner import SPEED_CAP_SETTLE_TIME, get_approach_decel  # noqa: F401  # KOVA
 from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
@@ -29,7 +29,7 @@ CONTROL_N_T_IDX = ModelConstants.T_IDXS[:CONTROL_N]
 
 
 def get_cruise_accel(v_cruise, v_ego, a_cruise_prev, a_target_prev, dt, a_min=A_CRUISE_MIN, a_max=ACCEL_MAX):  # KOVA: a_max
-  target_accel = kova_cruise_target(v_cruise, v_ego, a_cruise_prev, dt, a_min, a_max)  # KOVA: our smoothing while PREDICTED_CRUISE_ACCEL is off
+  target_accel = np.clip(v_cruise - v_ego, a_min, a_max)  # KOVA: a_max (our limits)
   j_cruise = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS)
   target_accel = float(np.clip(target_accel, min(a_cruise_prev, a_target_prev) - j_cruise * dt, a_cruise_prev + j_cruise * dt))
 

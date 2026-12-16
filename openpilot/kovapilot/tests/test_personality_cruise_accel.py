@@ -62,6 +62,9 @@ class Row:
   cruise: float
   a_cap: float | None
   source: int
+  # kova_up10_1215 4부: the speed the cruise candidate was planned from - comma 1.0 #39589 (janpoo 12/16 09:20:35 '6. a') hands
+  # get_cruise_accel the predicted speed v_desired_filter, so its jerk limit J_CRUISE(v) is that speed's. KOVA: 크루즈 후보가 쓴 속도(예측 속도).
+  v_plan: float = 0.0
 
 
 def at(value, t):
@@ -105,11 +108,14 @@ def drive(*, v0_kph, set_kph, personality=P.standard, seconds=30.0, model_accel=
       set_model(sm, v, at(model_accel, t))
       if event is not None:
         event(t, sm)
+      a_prev = float(plan.output_a_target)
       cap = at(camera_cap, t)
       plan.update(sm, now_ns=SEC + i * DT_NS, camera_speed_cap=None if cap is None else cap * KPH, camera_eligible=True,
                   camera_decel_mps2=-A_SPEED_CAP_MIN)
       a = float(plan.output_a_target)
-      rows.append(Row(t, v, a, float(plan.a_cruise), plan.a_speed_cap, int(plan.mpc.source)))
+      # the predicted speed update used: the filter after it minus this frame's step (longitudinal_planner.update's last line)
+      v_plan = float(plan.v_desired_filter.x) - DT_MDL * (a + a_prev) / 2.0
+      rows.append(Row(t, v, a, float(plan.a_cruise), plan.a_speed_cap, int(plan.mpc.source), v_plan))
       pipe = [a] + pipe[:-1]
       if not fixed:
         v = max(0.0, v + pipe[-1] * DT_MDL)
@@ -242,8 +248,9 @@ def test_no_overshoot_and_jerk_within_the_cruise_limits(level, scene, model_acce
   lowered_level_1 = level == P.aggressive and after_kph < before_kph and model_accel > 0
   assert over <= max(over_before, 0.0) + (0.35 if lowered_level_1 else 0.05)
   assert over <= 1.0 or over <= over_before + 0.05  # under 1 km/h over the set, or not more than before
-  speeds = [r.v for r in rows]
-  assert jerk_excess([r.a for r in rows], speeds) <= max(jerk_excess([r.a for r in before], [r.v for r in before]), 0.0) + 1e-6
+  # kova_up10_1215 4부: the jerk limit at the speed the cruise candidate was planned from (comma 1.0 #39589, Row.v_plan), was r.v
+  speeds = [r.v_plan for r in rows]
+  assert jerk_excess([r.a for r in rows], speeds) <= max(jerk_excess([r.a for r in before], [r.v_plan for r in before]), 0.0) + 1e-6
 
 
 @pytest.mark.parametrize("first,second,model_accel,v0_kph,set_kph,expected", [
@@ -257,7 +264,8 @@ def test_level_change_while_driving_within_the_jerk_limit(first, second, model_a
   # the distance button changes the level while the cruise candidate is at its limit: the output follows within the jerk limit
   rows = drive(v0_kph=v0_kph, set_kph=set_kph, personality=lambda t: first if t < 6.0 else second, seconds=14.0,
                model_accel=model_accel)
-  assert jerk_excess([r.a for r in rows], [r.v for r in rows]) <= 1e-6
+  # kova_up10_1215 4부: the jerk limit at the speed the cruise candidate was planned from (comma 1.0 #39589, Row.v_plan), was r.v
+  assert jerk_excess([r.a for r in rows], [r.v_plan for r in rows]) <= 1e-6
   start = next(r.a for r in rows if r.t >= 6.0)
   assert abs(start - expected) > 0.4  # it was at the other level's limit
   assert any(abs(r.a - expected) < 1e-6 for r in rows if r.t > 6.0)

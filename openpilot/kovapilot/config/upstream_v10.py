@@ -34,9 +34,8 @@ LEAD_MODEL_BLEND = False
 # forceDecel) runs as comma wrote it - janpoo 12/16 09:20:35 '5. a' (kova_up10_1215 4부). Our driver monitoring off still gives no
 # forceDecel from the monitoring (kovapilot/addon/controlsd.py no_response_force_decel). KOVA: 반응 없는 운전자 제동 -1.2 따름(스위치 없음).
 
-# asked 6: comma cruise accel from the predicted speed without the 1 s smoothing (#39589). Off: master-jh (the current speed, smoothed
-# over 1 s). KOVA: 크루즈 가속을 예측 속도로·부드럽힘 없이(끔 = 지금처럼).
-PREDICTED_CRUISE_ACCEL = False
+# asked 6 (followed, no switch): comma cruise accel from the predicted speed without the 1 s smoothing (#39589), and our speed caps and
+# lane change raise by the same rule - janpoo 12/16 09:20:35 '6. a' (kova_up10_1215 4부). KOVA: 크루즈 가속 예측 속도·부드럽힘 없음(따름).
 
 # asked 7 (followed, no switch): comma lane change counts only steering presses that start after engaging (#39549) - janpoo
 # 12/16 08:45:19 '7.켬' (kova_up10_1215 4부); desire_helper.py has comma's line again. KOVA: 맞물린 뒤 누른 핸들만 차선 변경 시작(따름).

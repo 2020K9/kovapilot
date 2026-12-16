@@ -30,11 +30,13 @@ from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import get_jerk_factor  # KOVA kova_teslalongimpl_1210: 순정 MPC 무게
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import (A_CHANGE_COST, A_EGO_COST, DANGER_ZONE_COST, J_EGO_COST,
                                                                            LIMIT_COST, V_EGO_COST, X_EGO_COST, X_EGO_OBSTACLE_COST)
-from openpilot.selfdrive.controls.lib.drive_helpers import smooth_value  # KOVA kova_up10_1215: PREDICTED_CRUISE_ACCEL off
 from openpilot.kovapilot.config import upstream_v10  # KOVA kova_up10_1215: comma 1.0 behaviours we ask janpoo about
 
 AGGRESSIVE_ACCEL_BOOST = 0.1  # m/s^2  # KOVA kova_up10_1215: master-jh aggressive boost while upstream_v10.ACCEL_BOOST is off
-CRUISE_ACCEL_RESPONSE_TIME = 1.0  # KOVA kova_up10_1215: master-jh smoothing while upstream_v10.PREDICTED_CRUISE_ACCEL is off
+# KOVA kova_up10_1215 4부: the response time plannerd plans the camera, road limit and curve decelerations with (CameraRuntime,
+# CurveLimits); the 1 s cruise smoothing it came from is gone (comma 1.0 #39589 followed, janpoo 12/16 09:20:35 '6. a'), the plans
+# keep it as their margin. KOVA: 카메라·제한·커브 계획의 응답 여유(부드럽힘은 없앰, 계획은 그대로).
+CRUISE_ACCEL_RESPONSE_TIME = 1.0
 # Hard floor for a speed cap that was planned with a stronger deceleration (stock navigation cameras).
 A_SPEED_CAP_MIN = -1.2
 # Such a cap ends a stronger deceleration; when the follower dips under it, climb back as
@@ -77,18 +79,6 @@ def get_approach_decel(lead, v_ego, t_follow, active=False):
 def _stock():
   from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
   return lp
-
-
-def kova_cruise_target(v_cruise, v_ego, a_cruise_prev, dt, a_min, a_max):
-  """get_cruise_accel's target before its jerk limits."""
-  # KOVA kova_up10_1215: comma 1.0 body (#39589, no smoothing) with our a_max (personality limits, speed caps, lane change raise)
-  # only with PREDICTED_CRUISE_ACCEL on (asked 6); off the master-jh body (smoothed over CRUISE_ACCEL_RESPONSE_TIME). KOVA: 끔 = 지금 몸.
-  if upstream_v10.PREDICTED_CRUISE_ACCEL:
-    target_accel = np.clip(v_cruise - v_ego, a_min, a_max)
-  else:
-    target_accel = smooth_value(v_cruise - v_ego, a_cruise_prev, tau=CRUISE_ACCEL_RESPONSE_TIME, dt=dt)
-    target_accel = np.clip(target_accel, a_min, a_max)
-  return target_accel
 
 
 class PlannerAddon:
@@ -202,9 +192,9 @@ class PlannerAddon:
       a_cruise_min, a_cruise_max = turn_cruise_accel_limits(received_personality(sm), v_ego)
     else:
       a_cruise_min, a_cruise_max = cruise_accel_limits(received_personality(sm), v_ego)
-    # KOVA kova_up10_1215: comma 1.0 (#39589) the cruise accel from the predicted speed (v_desired_filter) with PREDICTED_CRUISE_ACCEL on
-    # (asked 6); off from the current speed as master-jh. KOVA: 끔이면 지금 속도 기준(지금처럼).
-    v_cruise_from = self.v_desired_filter.x if upstream_v10.PREDICTED_CRUISE_ACCEL else v_ego
+    # KOVA kova_up10_1215 4부: comma 1.0 (#39589) the cruise accel from the predicted speed (v_desired_filter), as comma wrote it
+    # (janpoo 12/16 09:20:35 '6. a'). KOVA: 크루즈 가속은 예측 속도 기준(순정 1.0).
+    v_cruise_from = self.v_desired_filter.x
     return a_cruise_min, a_cruise_max, v_cruise_from
 
   def _kova_speed_caps(self, sm, candidates, v_ego, v_cruise, reset_state, a_cruise_prev, lane_change_eligible, *, camera_speed_cap,
@@ -265,7 +255,9 @@ class PlannerAddon:
           # and settle onto the cap from below without overshooting it (the jerk limits still apply).
           a_min = max(-cap_decel_mps2, A_SPEED_CAP_MIN)
           a_max = min(ACCEL_MAX, max(0.0, (cap - v_ego) / SPEED_CAP_SETTLE_TIME))
-        self.a_speed_cap = get_cruise_accel(cap, v_ego, cap_prev, self.output_a_target, self.dt, a_min, a_max)
+        # KOVA kova_up10_1215 4부 (janpoo 12/16 09:20:35 '6. a', comma 1.0 #39589): the cap candidate from the predicted speed like the
+        # cruise candidate; the planned deceleration a_min and the settle a_max above keep the current speed. KOVA: 상한도 예측 속도 기준.
+        self.a_speed_cap = get_cruise_accel(cap, self.v_desired_filter.x, cap_prev, self.output_a_target, self.dt, a_min, a_max)
       elif self.a_speed_cap is not None:
         # An expired cap is released at the existing positive cruise jerk limit.
         step = np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS) * self.dt
@@ -360,7 +352,9 @@ class PlannerAddon:
     floor = self.lane_change_plan.floor if self.lane_change_plan is not None else None
     if floor is not None:
       prev = self.a_lane_change_raise if self.a_lane_change_raise is not None else self.output_a_target
-      self.a_lane_change_raise = get_cruise_accel(floor, v_ego, prev, self.output_a_target, self.dt, 0.0, lcs.RAISE_ACCEL_MAX)
+      # KOVA kova_up10_1215 4부 (janpoo 12/16 09:20:35 '6. a', comma 1.0 #39589): from the predicted speed like the cruise candidate
+      self.a_lane_change_raise = get_cruise_accel(floor, self.v_desired_filter.x, prev, self.output_a_target, self.dt, 0.0,
+                                                  lcs.RAISE_ACCEL_MAX)
     elif self.a_lane_change_raise is not None:
       self.a_lane_change_raise -= np.interp(v_ego, J_CRUISE_BP, J_CRUISE_VALS) * self.dt
       if self.a_lane_change_raise <= a_e2e:
