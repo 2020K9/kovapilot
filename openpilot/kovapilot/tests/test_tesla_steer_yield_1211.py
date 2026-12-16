@@ -242,7 +242,7 @@ def test_other_cars_never():
 
 
 def test_selfdrived_wiring():
-  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text()
+  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text() + (OP / "kovapilot/addon/selfdrived.py").read_text()  # kova_up10_1215 3부
   events_src = src[src.index("  def update_events(self, CS):"):src.index("  def update_dashcam_hold(self, CS)")]
   assert "paused = bool(getattr(CS, \"kovaSteerPause\", False))" in events_src
   assert "lat_active = paused and bool(getattr(self.sm['carControl'], \"latActive\", False))" in events_src

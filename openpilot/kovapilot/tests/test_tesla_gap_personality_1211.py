@@ -172,7 +172,7 @@ def test_lead_distance_bars_follow():
 def test_selfdrived_path_as_6829cb846():
   src = inspect.getsource(SelfdriveD.update_personality) + inspect.getsource(SelfdriveD.set_personality)
   assert hashlib.sha256(src.encode()).hexdigest()[:16] == UPDATE_PERSONALITY_6829CB846
-  text = (OPENPILOT / "selfdrive" / "selfdrived" / "selfdrived.py").read_text()
+  text = (OPENPILOT / "selfdrive" / "selfdrived" / "selfdrived.py").read_text() + (OPENPILOT / "kovapilot" / "addon" / "selfdrived.py").read_text()
   assert text.count("self.gap_levels = CruiseGapLevels(self.params, self.CP.carFingerprint)\n") == 1
   assert text.count("car_personality = self.gap_levels.update(CS.pcmCruiseGap)\n") == 1
 

@@ -142,7 +142,7 @@ def test_cruise_disabled_ends_cruise_at_once():
 
 
 def test_source_event_and_engagement_time():
-  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text()
+  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text() + (OP / "kovapilot/addon/selfdrived.py").read_text()  # kova_up10_1215 3부
   assert "    if self.panda_disallowed_steps >= PANDA_DISALLOWED_STEPS:\n      self.events.add(EventName.cruiseDisabled)\n" in src
   assert "    if self.enabled and not was_enabled:\n      self.engaged_mono = self.car_state_mono" in src
   # the stock 2 s controlsMismatch stays

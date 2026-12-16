@@ -208,9 +208,10 @@ def test_short_presses_change_nothing_in_the_step(monkeypatch):
 
 
 def test_replay_and_simulation_have_no_hold():
-  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text()
+  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text() + (OP / "kovapilot/addon/selfdrived.py").read_text()  # kova_up10_1215 3부
   assert "self.dashcam_hold = None if REPLAY or SIMULATION else ParkCancelHold()" in src
   init = src[src.index("  def __init__(self, CP=None):"):src.index("  def update_events(self, CS):")]
+  init += src[src.index("  def _kova_init(self)"):src.index("  def _kova_dm_disabled(self)")]  # kova_up10_1215 3부: + its addon start part
   assert "self.dashcam_mode = self.params.get_bool(DASHCAM_MODE_PARAM)" in init  # read once at the start, like card
   events = src[src.index("  def update_events(self, CS):"):src.index("  def update_dashcam_hold(self, CS)")]
   assert events.index("self.update_dashcam_hold(CS)") < events.index("if self.CP.passive:\n      return")

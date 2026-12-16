@@ -563,7 +563,7 @@ def test_selfdrived_alerts_once_as_the_state_changes():
         events.append(e)
       prev = r["lg"]
   assert events == [EN.kovaLeadDeparted, EN.kovaLeadGo]
-  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text()
+  src = (OP / "selfdrive/selfdrived/selfdrived.py").read_text() + (OP / "kovapilot/addon/selfdrived.py").read_text()  # kova_up10_1215 3부
   events_src = src[src.index("  def update_events(self, CS):"):src.index("  def update_dashcam_hold(self, CS)")]
   assert "lead_go_event(self.lead_go_prev, lead_go)" in events_src
   assert "lead_go = self.sm['longitudinalPlan'].kovaLeadGo" in events_src
