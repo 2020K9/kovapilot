@@ -70,10 +70,19 @@ def _view(t, start: int = 0, n: int | None = None):
 
 
 def _capture(*tensors):
-  """Scheduled and compiled once (modeld compile_copy, for several tensors): each jit([], {}) queues the same work again."""
+  """Scheduled and compiled once (modeld compile_copy, for several tensors): each jit([], {}) queues the same work again.
+  KOVA kova_up10_1215 4부: comma 1.0's tinygrad (9ae5c0bd) — modeld.compile_copy's own form: Tensor.export gives the tensors storage
+  and the stores as a function, Tensor.compile compiles it once, CapturedJit(ret, linear, externs, [], [], {}) links it at the
+  first call (the old CapturedJit(ret, linear, [], []) of tinygrad ec91b74b no longer exists: StateBackup.build gave None).
+  KOVA: 순정 1.0 tinygrad 꼴(modeld compile_copy 와 같음) — 옛 꼴은 1.0 에서 만들어지지 않아 NaN 참기가 꺼졌었음."""
   from tinygrad.engine.jit import CapturedJit
-  from tinygrad.engine.realize import compile_linear
-  return CapturedJit(tensors, compile_linear(tensors[0].schedule_linear(*tensors[1:])), [], [])
+  from tinygrad.tensor import Tensor
+  if not hasattr(Tensor, "export"):
+    # the tinygrad before comma 1.0 (ec91b74b, still in the test kit's .venv): the form of before
+    from tinygrad.engine.realize import compile_linear
+    return CapturedJit(tensors, compile_linear(tensors[0].schedule_linear(*tensors[1:])), [], [])
+  fn, externs = tensors[0].export(*tensors[1:])
+  return CapturedJit(tensors, Tensor.compile(fn), externs, [], [], {})
 
 
 class StateBackup:

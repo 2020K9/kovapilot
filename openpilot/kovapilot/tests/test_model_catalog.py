@@ -16,8 +16,9 @@ MODELS_DIR = Path(__file__).resolve().parents[2] / "selfdrive" / "modeld" / "mod
 def test_bundled_catalog_is_valid_and_has_the_three_models():
   catalog = load_catalog()
   assert catalog.valid and catalog.version
-  assert [m["modelId"] for m in catalog.models] == ["fairy-tale-e62c2ae9", "light-speed-2-b4dead3e", "n16-nav-52205044"]
-  assert catalog.builtin["modelId"] == "fairy-tale-e62c2ae9"
+  # kova_up10_1215 4부: the bundled model is comma 1.0's Springbock (was Fairy Tale, no longer bundled); Light speed 2 stays listed
+  assert [m["modelId"] for m in catalog.models] == ["springbock-165e00a3", "light-speed-2-b4dead3e", "n16-nav-52205044"]
+  assert catalog.builtin["modelId"] == "springbock-165e00a3"
   ls2 = catalog.by_id["light-speed-2-b4dead3e"]
   assert ls2["source"]["url"].startswith("https://huggingface.co/") and ls2["source"]["url"].endswith(ls2["sha256"])
   assert ls2["sizeBytes"] == 767228907
@@ -52,7 +53,7 @@ def test_broken_entries_are_left_out_and_a_broken_list_names_nothing():
     broken = copy.deepcopy(document)
     change(broken["models"][1])
     bad_cases.append([m["modelId"] for m in parse_catalog(broken).models])
-  assert all(ids == ["fairy-tale-e62c2ae9", "n16-nav-52205044"] for ids in bad_cases)
+  assert all(ids == ["springbock-165e00a3", "n16-nav-52205044"] for ids in bad_cases)  # kova_up10_1215 4부: was fairy-tale-e62c2ae9
   doubled = copy.deepcopy(document)
   doubled["models"].append(copy.deepcopy(doubled["models"][1]))
   assert len(parse_catalog(doubled).models) == 3

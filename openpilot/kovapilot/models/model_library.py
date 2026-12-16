@@ -109,8 +109,24 @@ def selected_big_model(bundled: Path, root: Path | None = None) -> tuple[Path, s
     active = None
   if active is None:
     return Path(bundled), None
+  # KOVA kova_up10_1215 4부 (janpoo 12/16 08:45:19 '모델도 새 모델을 썼으면해'): a stored model the shipped list marks runtime 'mismatch'
+  # (built for another tinygrad: comma 1.0's tinygrad 9ae5c0bd cannot unpickle the ec91b74b models) is not loaded - the bundled model
+  # (Springbock) runs, instead of a failed load, the onroad retry and the small model at every ignition.
+  # KOVA: 다른 tinygrad 로 만든 저장 모델(목록 'mismatch')은 안 올리고 판에 든 큰 모델(Springbock)로.
+  if runtime_mismatch(active["sha256"]):
+    return Path(bundled), None
   root = default_root() if root is None else Path(root)
   return model_path(root, active["sha256"]), active["sha256"]
+
+
+def runtime_mismatch(sha256: str) -> bool:
+  """The shipped model list (models_catalog.json) has this model for another tinygrad (runtime status 'mismatch'). Never raises."""
+  try:
+    from openpilot.kovapilot.models.catalog import load_catalog
+    entry = next((m for m in load_catalog().models if m["sha256"] == sha256), None)
+    return entry is not None and entry["runtime"]["status"] == "mismatch"
+  except Exception:
+    return False
 
 
 def write_active(root: Path, sha256: str | None, model_id: str | None) -> None:

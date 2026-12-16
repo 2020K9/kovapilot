@@ -46,5 +46,6 @@ def test_names_also_come_from_the_model_list():
   assert entry["displayName"] == "Light speed 2" and entry["evidence"]["kind"] == "model-catalog"
   assert lookup(LOCAL_BUILD, ls2) is None
   assert lookup(EGPU_RELEASE, ls2, {}) is None  # an explicit table is used alone
-  fairy = lookup(EGPU_RELEASE, "e62c2ae933bd6d3e7a4b3c548a8b6b90ebf9aee7420bb9cbafbd2b2e1e9379bc")
-  assert fairy["displayName"] == "Fairy Tale Model" and fairy["evidence"]["kind"] == "upstream-commit"  # table first
+  # kova_up10_1215 4부: the table's big model is comma 1.0's Springbock (was Fairy Tale e62c2ae9)
+  spring = lookup(EGPU_RELEASE, "165e00a350b6361bf8fb06c296fb8e5f1f5b65464b48836bb88080f32d2b1ed0")
+  assert spring["displayName"] == "Springbock Model" and spring["evidence"]["kind"] == "upstream-commit"  # table first

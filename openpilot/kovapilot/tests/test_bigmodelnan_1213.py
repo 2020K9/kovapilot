@@ -374,7 +374,10 @@ def test_save_and_restore_only_queue_work_on_an_hcq_device_and_wait_for_nothing(
   b.restore()
   assert calls == {"sync": 0, "copyout": 0}
   assert len(b._save._linear.src) == 1 and len(b._restore._linear.src) == 1  # one batch for the three buffers
-  assert len(b._save._linear.src[0].without_after.arg.aux.kernels) == 3
+  # kova_up10_1215 4부: comma 1.0's tinygrad (9ae5c0bd) keeps the HCQ batch's kernels in CallInfo.hcq (HCQInfo.kernels), the one
+  # before (ec91b74b, the test kit's .venv) in .aux
+  info = b._save._linear.src[0].without_after.arg
+  assert len((getattr(info, "hcq", None) or info.aux).kernels) == 3
 
 
 def test_build_never_raises():
