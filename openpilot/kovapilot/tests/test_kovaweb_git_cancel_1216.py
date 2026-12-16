@@ -38,7 +38,7 @@ def test_the_cancel_answer_reaches_the_page(tmp_path, monkeypatch, reply, expect
     calls.append(r)
     return dict(reply)
   monkeypatch.setattr(git_stage, "cancel", cancel)
-  app = create_web_app(access, sessions, parts=[git_part(repo, stage_root=stage, spawn=lambda *a, **k: None, ls_remote=lambda: [])])
+  app = create_web_app(access, sessions, parts=[git_part(repo, stage_root=stage, spawn=lambda *a, **k: None, ls_remote=list)])
 
   async def check():
     runner = web.AppRunner(app)

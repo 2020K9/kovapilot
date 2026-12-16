@@ -444,7 +444,7 @@ def _check_files(folder: Path, commit: str, prefix: str, deadline: float, requir
   entries, blobs, gitlinks, directories = {}, {}, {}, set()
   for entry in filter(None, _check_git(folder, deadline, "ls-tree", "-rz", commit).split(b"\0")):
     meta, path = entry.split(b"\t", 1)
-    mode, kind, oid = meta.split()
+    mode, _kind, oid = meta.split()
     name = os.fsdecode(path)
     parts = Path(name).parts
     if not parts or Path(name).is_absolute() or any(p in ("..", ".git") for p in parts):
@@ -469,8 +469,8 @@ def _check_files(folder: Path, commit: str, prefix: str, deadline: float, requir
     path = folder / name
     try:
       st = path.lstat()
-    except FileNotFoundError:
-      raise StageFailed("integrityFailed", "submoduleMissing" if name in gitlinks else "trackedContent", prefix + name)
+    except FileNotFoundError as exc:
+      raise StageFailed("integrityFailed", "submoduleMissing" if name in gitlinks else "trackedContent", prefix + name) from exc
     if name in gitlinks:
       if not stat.S_ISDIR(st.st_mode):
         raise StageFailed("integrityFailed", "submoduleMissing", prefix + name)
