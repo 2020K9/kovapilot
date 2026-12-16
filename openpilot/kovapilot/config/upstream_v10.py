@@ -22,13 +22,11 @@ GAP_RELAXED_145 = False
 # KOVA: 작은 모델 강제(끔 = 큰 모델 그대로). 켜면 test_onroad 의 큰 모델 시험 둘도 건너뜀.
 SMALL_MODEL_FORCED = False
 
-# asked 4: comma lead prediction blending in the MPC (#39445, #39525: the model's lead acceleration mixed into the radar lead when
-# modelProb > 0.5, back to radar when it must brake hard). Off: the radar lead only, as master-jh. KOVA: 앞차 예측 섞기(끔 = 레이더만).
-# kova_up10_1215 4부: janpoo 12/16 08:45:19 '4.켬'; on, our early approach to a slower lead (먼 앞차 일찍 줄임) also acts in the stock
-# 'lead brakes 80->0 at 5 m/s^2' maneuver while the car closes in on the stopped lead (test_lead_approach, 3 of 4 levels) - asked
-# again (RESULT4), off until the answer; the test inputs (fake modelV2 leadsV3) and the blending scenes are ready for it.
-# KOVA: 켜면 우리 먼 앞차 일찍 줄임이 '앞차 급제동' 장면 끝에서도 움직여 다시 여쭘 — 답 전 끔.
-LEAD_MODEL_BLEND = False
+# asked 4 (followed, no switch): comma lead prediction blending in the MPC (#39445, #39525: the model's lead acceleration mixed into
+# the radar lead when modelProb > 0.5, back to radar when it must brake hard) runs as comma wrote it - janpoo 12/16 08:45:19 '4.켬',
+# asked again (RESULT4: our early approach also acts at the end of the stock 'lead brakes 80->0 at 5 m/s^2' maneuver), 13:02:16 '일단
+# A로 하고 주행 후에 개선할께' (kova_up10_1215 5부); test_lead_approach checks that scene by its hardest braking and its gaps.
+# KOVA: 앞차 예측 섞기 따름(스위치 없음) — 급제동 장면은 가장 센 제동·간격으로 지킴.
 
 # asked 5 (followed, no switch): comma braking down to -1.2 m/s^2 while the driver is unresponsive or on a soft disable (#39574,
 # forceDecel) runs as comma wrote it - janpoo 12/16 09:20:35 '5. a' (kova_up10_1215 4부). Our driver monitoring off still gives no

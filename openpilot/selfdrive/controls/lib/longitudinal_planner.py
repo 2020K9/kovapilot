@@ -96,7 +96,7 @@ class LongitudinalPlanner(PlannerAddon):  # KOVA
     launch_runs, leaving_turn = self._kova_mpc_weights(sm, launch, now_ns, reset_state, prev_accel_constraint, personality)  # KOVA: set_weights
     if self.CP.openpilotLongitudinalControl:
       self.mpc.set_cur_state(self.v_desired_filter.x, self.output_a_target)
-      self.mpc.update(sm['modelV2'] if upstream_v10.LEAD_MODEL_BLEND else None, sm['radarState'], personality=personality)  # KOVA (asked 4)
+      self.mpc.update(sm['modelV2'], sm['radarState'], personality=personality)
     else:
       self.mpc.set_cur_state(v_ego, sm['carState'].aEgo)
       self.mpc.update(None, sm['radarState'], personality=personality)

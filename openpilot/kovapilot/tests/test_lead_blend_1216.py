@@ -11,7 +11,6 @@ from opendbc.car.structs import car
 
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
-from openpilot.kovapilot.config import upstream_v10
 from openpilot.kovapilot.tests.model_leads import model_lead, no_model_leads
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
 from openpilot.kovapilot.tests.test_free_road_raise import set_model
@@ -24,13 +23,22 @@ SEC = 1_000_000_000
 DT_NS = int(DT_MDL * 1e9)
 
 
+def radar_only(planner):
+  """KOVA kova_up10_1215 5부: this planner as with blending off (the line of master-jh: its MPC gets no modelV2) - janpoo 12/16 13:02:16
+  'A' turned blending on with no switch left (kovapilot/config/upstream_v10.py), so the scenes compare against this."""
+  update = planner.mpc.update
+  planner.mpc.update = lambda model, radarstate, personality=log.LongitudinalPersonality.standard: update(None, radarstate,
+                                                                                                         personality=personality)
+
+
 def drive(monkeypatch, *, blend, v0, d0, lead_v0, lead_a, seconds, model=True, model_bias=0.0, radar_lag=0.5, set_kph=100.0,
           personality=P.standard, delay=0.2):
   """Closed loop: the planner output acts after delay; the radar sees the lead's acceleration radar_lag late, the model at once
   (model_bias added: a wrong prediction). Rows per frame: (t, v, gap, a, fcw, should stop, approach candidate)."""
-  monkeypatch.setattr(upstream_v10, "LEAD_MODEL_BLEND", blend, raising=False)
   cp = car.CarParams.new_message(openpilotLongitudinalControl=True, pcmCruise=False, longitudinalActuatorDelay=delay)
   plan = LongitudinalPlanner(cp, init_v=v0)
+  if not blend:
+    radar_only(plan)
   sm = planner_inputs(vEgo=v0, vCruise=set_kph)
   sm["selfdriveState"].personality = personality
   v, x, lx, lv = v0, 0.0, d0, lead_v0
@@ -131,10 +139,11 @@ def test_e1_stopped_scc_lead_with_a_model_lead(monkeypatch, pred):
   # our stopped SCC lead brake E1 (80 km/h, a standing SCC lead 60 m ahead, here modelProb 0.9 so the MPC blends): the model
   # predicting it standing (0) or pulling away (2 m/s^2, wrong) - E1 still warns and brakes at ACCEL_MIN on every frame
   for blend in (False, True):
-    monkeypatch.setattr(upstream_v10, "LEAD_MODEL_BLEND", blend, raising=False)
     cp = car.CarParams.new_message(openpilotLongitudinalControl=True, pcmCruise=False, longitudinalActuatorDelay=0.5)
     v = 80 / 3.6
     planner = LongitudinalPlanner(cp, init_v=v)
+    if not blend:
+      radar_only(planner)
     sm = Inputs(planner_sm(a_lead(60.0, 0.0, prob=0.9), v))
     model_lead(sm["modelV2"], d=60.0, v=0.0, a=pred)
     sm.logMonoTime = dict.fromkeys(sm, 0)

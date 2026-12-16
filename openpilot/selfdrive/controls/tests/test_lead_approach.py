@@ -98,4 +98,16 @@ class TestApproachManeuvers:
     new = run(personality, v_ego, d0, speeds, bps, 30., check=False)
     monkeypatch.setattr(kova_lp, "APPROACH_DECEL_MAX", 0.0)  # never starts: the planner without this feature
     old = run(personality, v_ego, d0, speeds, bps, 30., check=False)
-    np.testing.assert_allclose(new, old, atol=1e-9, err_msg=name)
+    if name != "lead brakes 80->0 at 5 m/s^2":
+      np.testing.assert_allclose(new, old, atol=1e-9, err_msg=name)  # the cut-ins and 100->30: every frame the same
+      return
+    # KOVA kova_up10_1215 5부 (janpoo 12/16 13:02:16 '일단 A로 하고 주행 후에 개선할께'): with comma 1.0 lead blending on (#39445,
+    # #39525) the model sees the stopped lead, and our early approach acts while the car closes in on it (t 17.75-30 s of 30 at
+    # aggressive, standard and relaxed; moreRelaxed every frame the same). Narrowed to: the hardest braking is not weaker, the
+    # closest and the stopped gap are not shorter. Measured (p4/log/lap.txt, again p5/log/lap5.txt): the hardest braking the same
+    # (-2.567 / -2.102 / -2.008 / -1.935 m/s^2), the gaps +0.01 to +0.04 m; the acceleration differs by -0.04 to +0.003 m/s^2,
+    # at standard -0.50 m/s^2 (harder) and once +0.21 m/s^2 (less braking) - not hidden. KOVA: 급제동 장면은 가장 센 제동·간격으로.
+    a_new, a_old, d_new, d_old = new[:, 5], old[:, 5], new[:, 6], old[:, 6]
+    assert a_new.min() <= a_old.min() + 1e-9, name  # the hardest braking not weaker
+    assert d_new.min() >= d_old.min() - 1e-9, name  # the closest gap not shorter
+    assert d_new[-1] >= d_old[-1] - 1e-9, name  # the stopped gap not shorter
