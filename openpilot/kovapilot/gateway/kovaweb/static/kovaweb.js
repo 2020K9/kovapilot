@@ -655,9 +655,15 @@ async function restart() {
 async function logout() {
   // KOVA webfix W3: '이 브라우저 등록 해제' (the route keeps its name) - asked first, the way back is the code in the car
   if (!window.confirm("이 브라우저 등록을 해제합니다. 다시 쓰려면 콤마 화면 코드로 다시 등록해야 합니다. 계속할까요?")) return;
-  try { await api("/api/logout", {}); } catch (e) { /* the cookie goes anyway */ }
-  await refreshSession();
-  message("이 브라우저 등록을 해제했습니다.", "success");
+  // KOVA final F3: a refused or failed request leaves the cookie and the registration (the comma clears the cookie only in
+  // its answer after the revoke), so the page stays as it is and says so; the done line only when the comma took it and the
+  // session read again says this browser is not registered.
+  try { await api("/api/logout", {}); }
+  catch (e) { message("이 브라우저 등록을 해제하지 못했습니다 — " + e.message, "error"); return; }
+  try { await refreshSession(); }
+  catch (e) { message("등록 해제 결과를 확인하지 못했습니다 — 페이지를 새로 고쳐 확인해 주세요.", "error"); return; }
+  if (kw.session && kw.session.loggedIn === false) message("이 브라우저 등록을 해제했습니다.", "success");
+  else message("등록 해제가 확인되지 않았습니다 — 이 브라우저는 아직 등록돼 있습니다.", "error");
 }
 
 // ---- tabs ----
