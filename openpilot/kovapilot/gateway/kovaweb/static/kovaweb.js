@@ -98,6 +98,9 @@ const STAGE_DEFERRED = {
 const RESERVED_APPLY = {
   unfinished: "예약한 설정을 이번 부팅에 반영하지 못했습니다(다음 부팅에 다시 반영합니다)",
   mixed: "일부 설정만 바뀐 채입니다 — 재부팅해 주세요",
+  // KOVA kova_kovaweb_1216_fix3 [검토 고침 S3]: a journal that cannot be read, a store that cannot be read back (kova_params._problem)
+  journalUnreadable: "예약 반영 기록을 읽지 못했습니다 — 재부팅해 주세요(다음 부팅에 예약값으로 다시 맞춥니다)",
+  unverified: "예약 반영 결과를 다시 읽지 못했습니다 — 재부팅해 주세요",
 };
 
 // ---- login (owner registration) ----
@@ -216,7 +219,8 @@ function renderSettings(doc) {
   kw.settings = doc;
   const apply = $("kw-settings-apply");
   apply.textContent = reservedApplyText(doc);
-  apply.className = "kw-state " + (doc.reservedApply && doc.reservedApply.state === "mixed" ? "error" : "warning");
+  // KOVA kova_kovaweb_1216_fix3: only 'unfinished' (old values in effect, the next boot tries again) is a warning
+  apply.className = "kw-state " + (doc.reservedApply && doc.reservedApply.state !== "unfinished" ? "error" : "warning");
   show(apply, Boolean(doc.reservedApply));
   const list = $("kw-settings-list");
   list.replaceChildren();

@@ -181,6 +181,45 @@ class KovaParamsApplyFailed(KovaParamsError):
   putting back failed too, a stock key and KovaParams disagree until the next boot (unresolved: apply_problem)."""
 
 
+# KOVA kova_kovaweb_1216_fix3 ([검토 고침 S4]): why a save did not go through (the kovaweb answer 503 save_failed carries it):
+# notSaved - the value reads back as it was (nothing changed) · notReadBack - it could not be read back (not known) ·
+# putBackFailed - an outside value (DisableUpdates) changed and could not be put back while the revision did not move.
+# KOVA: 저장 실패 까닭 — 안 써짐 · 다시 못 읽음 · 곁일을 못 되돌림.
+WRITE_FAILED_REASONS = ("notSaved", "notReadBack", "putBackFailed")
+
+
+class KovaParamsWriteFailed(OSError):
+  """KOVA kova_kovaweb_1216_fix3 ([검토 고침 S1·S4], 비서실장님 12/16 19:47 e56ef65ef 검토): a write that does not read back. The stock
+  Params.put returns without writing on an I/O error (common/params.cc gives -1, params_c.cc passes it on, params.py drops it -
+  last_error is set only for a C++ exception), so a write is taken as done only when it reads back. An OSError, like the
+  errors of a write that raised."""
+
+  def __init__(self, message: str, reason: str = "notSaved") -> None:
+    super().__init__(message)
+    self.reason = reason if reason in WRITE_FAILED_REASONS else "notReadBack"
+
+
+def put_verified(put, read, expected: Any, what: str) -> None:
+  """KOVA kova_kovaweb_1216_fix3: put(), then read() - what the readers read - must give expected. Whether put() raised does not
+  decide it: a put that raised but reads back is written (an error after it landed), one that returned but does not read back is
+  not (KovaParamsWriteFailed); when nothing landed the put's own error is raised (as before).
+  KOVA: 쓰고 곧바로 리더가 읽는 길로 다시 읽어 판정 — 예외 여부는 판정에 안 씀."""
+  error = None
+  try:
+    put()
+  except Exception as exc:
+    error = exc
+  try:
+    now = read()
+  except Exception as exc:
+    raise KovaParamsWriteFailed(f"{what}: written, but it cannot be read back", "notReadBack") from (error or exc)
+  if now == expected:
+    return
+  if error is not None:
+    raise error
+  raise KovaParamsWriteFailed(f"{what}: not written (it reads back as before)", "notSaved")
+
+
 def _fsync_dir(path: Path) -> None:
   with contextlib.suppress(OSError):
     fd = os.open(path, os.O_RDONLY)
@@ -201,19 +240,46 @@ def _write_journal(path: Path, value: dict[str, Any]) -> None:
   _fsync_dir(path.parent)
 
 
+def _journal_item(item: Any) -> bool:
+  return (isinstance(item, dict) and {"old", "new"} <= set(item) and
+          all(item[side] is None or type(item[side]) is int for side in ("old", "new")))
+
+
 def _read_journal(path: Path) -> dict[str, Any] | None:
+  """None: no journal. {"broken": True}: one that cannot be read - empty, not JSON, a read error, or not the shape the boot apply
+  writes (KOVA kova_kovaweb_1216_fix3 [검토 고침 S3]: id, and old and new of every stock key)."""
   try:
     value = json.loads(path.read_text(encoding="utf-8"))
-  except FileNotFoundError:
+  except (FileNotFoundError, NotADirectoryError):
     return None
   except (OSError, ValueError):
     return {"broken": True}
-  return value if isinstance(value, dict) and isinstance(value.get("stock"), dict) else {"broken": True}
+  if (isinstance(value, dict) and isinstance(value.get("id"), str) and isinstance(value.get("stock"), dict) and
+      all(isinstance(key, str) and _journal_item(item) for key, item in value["stock"].items())):
+    return value
+  return {"broken": True}
+
+
+def _journal_exists(path: Path) -> bool:
+  """KOVA kova_kovaweb_1216_fix3: the journal file is there (a path that cannot be looked at counts as there)."""
+  try:
+    os.lstat(path)
+  except (FileNotFoundError, NotADirectoryError):
+    return False
+  except OSError:
+    return True
+  return True
 
 
 def _remove_journal(path: Path) -> None:
   path.unlink(missing_ok=True)
   _fsync_dir(path.parent)
+
+
+def _problem(state: str) -> dict[str, Any]:
+  """KOVA kova_kovaweb_1216_fix3 ([검토 고침 S3]): an apply_problem() without settings to name - journalUnreadable (the journal is
+  there and cannot be read) or unverified (a store or a stock key cannot be read back)."""
+  return {"state": state, "keys": []}
 
 
 class KovaParamsBackend(Protocol):
@@ -635,10 +701,24 @@ class KovaParamsStore:
     KovaParamsApplyFailed (manager_init logs it and goes on, unchanged). A journal an earlier boot left (it stopped in the
     middle) is finished first: its old values are the ones put back. Unresolved: when putting back fails too, a stock key
     keeps its new value beside the old KovaParams until the next boot (the journal stays; apply_problem() and the log say so).
+    KOVA kova_kovaweb_1216_fix3 ([검토 고침 S1·S2·S3], 비서실장님 12/16 19:47 e56ef65ef 검토 — Params.put returns without writing on an I/O
+    error): no write here is taken as done until it reads back. Each write - the journal, a stock key, KovaParams, putting a
+    stock key back - is read back at once the way its readers read it (Params.get_bool, Params.get), raised or not
+    (put_verified). After a write that does not read back both stores are read again and decide: new and new - done (also an
+    error after it landed); KovaParams not new - the stock keys go back to their old values and are read again: old and old -
+    the next boot tries again (pending kept), anything else - the journal stays (apply_problem() is not None). The journal goes
+    only once new and new or old and old has read back; its removal is checked too (a journal that stays is finished by the
+    next boot). A journal that cannot be read (empty, not JSON, not the shape written here, a read error) is kept until this
+    boot has put the reserved values in place forward and read them back new (its old values are not known, so old and old
+    does not count); until then apply_problem() says journalUnreadable.
+    KOVA: 쓰기마다 곧바로 다시 읽어 판정(예외 여부는 판정에 안 씀) · 새·새 또는 옛·옛이 읽힌 뒤에만 일지 지움 · 깨진 일지는 앞으로 끝내
+    새·새가 읽힐 때만 지움.
     KOVA: 예약 반영 = 검사 먼저 → 일지 → 순정 키 → KovaParams → 일지 지움 · 실패면 옛 값으로 · 되돌리기도 실패면 미해결(표시)."""
     with self._lock:
       journal = self._journal()
       left = _read_journal(journal) if journal is not None else None
+      unreadable = left is not None and bool(left.get("broken"))  # KOVA kova_kovaweb_1216_fix3 [검토 고침 S3]
+      before = deepcopy(self._backend.get(KOVA_PARAMS_KEY))  # KOVA kova_kovaweb_1216_fix3: KovaParams as stored (old and old)
       state = self._read_state()
       changed = state is None or self._stored_retired_keys()
       if state is None:
@@ -647,7 +727,7 @@ class KovaParamsStore:
         state = {"schemaVersion": self._catalog["schemaVersion"], "revision": 0, "values": {}}
       values = state["values"]
       # an apply an earlier boot left unfinished: its old values are the ones to keep or go back to
-      unfinished = {} if left is None or left.get("broken") or state.get(APPLIED) == left.get("id") else left["stock"]
+      unfinished = {} if left is None or unreadable or state.get(APPLIED) == left.get("id") else left["stock"]
       pending = state.pop(PENDING, None)
       stock = {}  # setting key -> the value its stock key gets
       if pending is not None:
@@ -688,58 +768,112 @@ class KovaParamsStore:
           old[key] = self._backend.get_storage(self._all[key])
         else:
           old[key] = None
-      if stock and journal is not None:
+      if stock and journal is not None and not unreadable:
         state[APPLIED] = os.urandom(8).hex()
-        _write_journal(journal, {"id": state[APPLIED], "stock": {key: {"old": old[key], "new": value} for key, value in stock.items()}})
+        entry = {"id": state[APPLIED], "stock": {key: {"old": old[key], "new": value} for key, value in stock.items()}}
+        # KOVA kova_kovaweb_1216_fix3: the journal reads back before the first stock write (nothing written when it does not)
+        try:
+          put_verified(lambda: _write_journal(journal, entry), lambda: _read_journal(journal), entry, APPLY_JOURNAL)
+        except Exception as exc:
+          raise KovaParamsApplyFailed(f"reserved values not applied at this boot (the journal did not read back): {exc}") from exc
         changed = True
       written = []
       try:
         for key, value in stock.items():
           written.append(key)
-          self._backend.put_storage(self._all[key], value)
+          self._put_stock(key, value)
         if changed:
-          self._backend.put(KOVA_PARAMS_KEY, state, block=True)
+          put_verified(lambda: self._backend.put(KOVA_PARAMS_KEY, state, block=True), lambda: self._backend.get(KOVA_PARAMS_KEY),
+                       state, KOVA_PARAMS_KEY)
       except Exception as exc:
-        stuck = []
-        for key in reversed(written):
-          try:
-            if old[key] is None:
-              raise KovaParamsApplyFailed(f"no old value of {key}")
-            self._backend.put_storage(self._all[key], old[key])
-          except Exception:
-            stuck.append(key)
-        if stuck:
-          names = ", ".join(sorted(stuck))
-          raise KovaParamsApplyFailed(f"reserved values half applied: {names} not put back (the next boot finishes it): {exc}") from exc
-        if journal is not None and (stock or left is not None):
-          with contextlib.suppress(OSError):
-            _remove_journal(journal)
-        raise KovaParamsApplyFailed(f"reserved values not applied at this boot (put back, kept for the next): {exc}") from exc
+        # KOVA kova_kovaweb_1216_fix3: both stores read again decide (not the error)
+        if changed and self._reads_kova(state):
+          pass  # KovaParams new: it is written only after every stock key read back new - done (an error after it landed)
+        else:
+          stuck = []
+          for key in reversed(written):
+            try:
+              if old[key] is None:
+                raise KovaParamsApplyFailed(f"no old value of {key}")
+              self._put_stock(key, old[key])
+            except Exception:
+              stuck.append(key)
+          old_old = self._reads_stock({key: old[key] for key in stock}) and (not changed or self._reads_kova(before))
+          if old_old and not unreadable:
+            if journal is not None and (stock or left is not None):
+              self._drop_journal(journal)
+            raise KovaParamsApplyFailed(f"reserved values not applied at this boot (put back, kept for the next): {exc}") from exc
+          if unreadable:
+            raise KovaParamsApplyFailed(f"the apply journal cannot be read and the reserved values did not read back new (kept): {exc}") from exc
+          names = ", ".join(sorted(stuck or stock)) or "-"
+          raise KovaParamsApplyFailed(f"reserved values half applied or not read back: {names} (the journal stays): {exc}") from exc
       if journal is not None and (stock or left is not None):
-        with contextlib.suppress(OSError):
-          _remove_journal(journal)
+        self._drop_journal(journal)
+
+  def _put_stock(self, key: str, value: Any) -> None:
+    """KOVA kova_kovaweb_1216_fix3: a stock key written and read back the way its reader (card: Params.get_bool) reads it."""
+    setting = self._all[key]
+    if hasattr(self._backend, "get_storage"):
+      put_verified(lambda: self._backend.put_storage(setting, value), lambda: self._backend.get_storage(setting), value,
+                   setting["storage"]["param"])
+    else:  # a backend without get_storage (tests): written as before
+      self._backend.put_storage(setting, value)
+
+  def _reads_stock(self, expected: dict[str, Any]) -> bool:
+    """KOVA kova_kovaweb_1216_fix3: every stock key reads back as expected (a read error or no way to read: no)."""
+    if expected and not hasattr(self._backend, "get_storage"):
+      return False
+    try:
+      return all(value is not None and self._backend.get_storage(self._all[key]) == value for key, value in expected.items())
+    except Exception:
+      return False
+
+  def _reads_kova(self, expected: Any) -> bool:
+    """KOVA kova_kovaweb_1216_fix3: KovaParams reads back as expected (a read error: no)."""
+    try:
+      return self._backend.get(KOVA_PARAMS_KEY) == expected
+    except Exception:
+      return False
+
+  def _drop_journal(self, journal: Path) -> bool:
+    """KOVA kova_kovaweb_1216_fix3: the journal removed and looked for again (True: gone). One that stays is finished by the next
+    boot (apply_problem() says what it says until then)."""
+    with contextlib.suppress(Exception):
+      _remove_journal(journal)
+    return not _journal_exists(journal)
 
   def apply_problem(self) -> dict[str, Any] | None:
     """KOVA kova_kovaweb_1216_fix1 (고침 4): an apply of reserved values that did not finish (None: none) - 'mixed' with the
-    stock keys that hold the new value beside the old KovaParams now (the unresolved case), else 'unfinished'."""
+    stock keys that hold the new value beside the old KovaParams now (the unresolved case), else 'unfinished'.
+    KOVA kova_kovaweb_1216_fix3 ([검토 고침 S3]): None only when there is no journal or KovaParams names it finished - a
+    journal that cannot be read is journalUnreadable and a store or stock key that cannot be read is unverified (_problem),
+    never shown as fine. KOVA: 깨진 일지·못 읽음도 문제로(숨기지 않음)."""
     journal = self._journal()
-    left = _read_journal(journal) if journal is not None else None
+    if journal is None or not _journal_exists(journal):
+      return None
+    left = _read_journal(journal)
     if left is None:
       return None
+    if left.get("broken"):
+      return _problem("journalUnreadable")
     with self._lock:
       try:
         state = self._read_state()
-      except KovaParamsError:
-        state = None
-    if left.get("broken") or (state is not None and state.get(APPLIED) == left.get("id")):
+      except Exception:
+        return _problem("unverified")
+    if state is not None and state.get(APPLIED) == left.get("id"):
       return None
     mixed = []
     for key, item in left["stock"].items():
       setting = self._all.get(key)
-      if setting is not None and isinstance(item, dict) and hasattr(self._backend, "get_storage"):
-        with contextlib.suppress(Exception):
-          if item.get("new") != item.get("old") and self._backend.get_storage(setting) == item.get("new"):
-            mixed.append(key)
+      if setting is None or not hasattr(self._backend, "get_storage"):
+        return _problem("unverified")
+      try:
+        now = self._backend.get_storage(setting)
+      except Exception:
+        return _problem("unverified")
+      if item.get("new") != item.get("old") and now == item.get("new"):
+        mixed.append(key)
     return {"state": "mixed" if mixed else "unfinished", "keys": sorted(mixed)}
 
   def _load_state(self) -> dict[str, Any]:
