@@ -255,7 +255,12 @@ def test_not_drawn_without_longitudinal_or_before_selfdrive_state(state):
   # KOVA kova_up10_1215 (janpoo 12/16 07:14 '2번', 07:29 ④): without openpilot longitudinal comma 1.0 draws its stock-ACC speed dial
   # (158555d9c) here; our pictures (lead car, gap bars) are still not drawn. KOVA: 종방향 없으면 순정 다이얼만, 우리 그림은 안 그림.
   assert all(all(c.name == "speed_dial" for c in f) for f in Drive(has_long=False).frames(50, state))
-  assert all(f == [] for f in Drive(received=False).frames(50, state))
+  # KOVA kova_up10_1215 5부 (janpoo 12/16 12:41:53 '2.'): comma 1.0 keeps the indicator through ignition (#39466 81d479c4d) - before
+  # selfdriveState of this drive it draws the remembered level (personality_param), the pictures of that level received (was: nothing).
+  # KOVA: 시동 직후(selfdriveState 전)엔 저장된 칸(personality_param)으로 — 그 칸을 받은 뒤와 같은 그림(전: 안 그림).
+  before = Drive(received=False, personality=0)
+  before.ui.personality_param = 2  # remembered 2, the message not received yet says 0
+  assert before.frames(50, state) == Drive(personality=2).frames(50, state)
 
 
 @pytest.mark.parametrize("state", list(CRUISE_ON), ids=list(CRUISE_ON))

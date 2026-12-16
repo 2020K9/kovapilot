@@ -58,6 +58,7 @@ class LongIndicator(Widget):
     self._distance_filters = [(FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps), FirstOrderFilter(0.0, 0.1, 1 / gui_app.target_fps))
                               for _ in range(4)]
     self._personality: int | None = None
+    self._personality_live = False  # KOVA kova_up10_1215 5부: the level above was read from this drive's selfdriveState
     self._personality_changed_time = -HIGHLIGHT_TIME
     self._should_draw = False
     # KOVA kova_up10_1215: comma 1.0 speed dial for cars without openpilot longitudinal (158555d9c, stock ACC) and its fade;
@@ -85,7 +86,9 @@ class LongIndicator(Widget):
       self._draw_centered(self._txt_speed_dial, dial_rect, 120, (0.9 - (0.9 - DIMMED_ICON_ALPHA) * status_fade.weight(UIStatus.DISENGAGED)) * dial_alpha)
 
     # offroad shows the disengaged state
-    if not ui_state.has_longitudinal_control or (ui_state.started and not ui_state.received_since_started('selfdriveState')):
+    # KOVA kova_up10_1215 5부 (janpoo 12/16 12:41:53 '2.'): comma 1.0 keeps this indicator through ignition (#39466 81d479c4d) - before
+    #  selfdriveState of this drive it shows the remembered level as offroad (was: not drawn). KOVA: 순정 1.0 처럼 시동 직후에도 저장된 칸으로.
+    if not ui_state.has_longitudinal_control:
       self._personality = None
       self._personality_changed_time = -HIGHLIGHT_TIME
       self._alpha_filter.x = 0.0
@@ -121,15 +124,17 @@ class LongIndicator(Widget):
   def _draw_distance_bars(self, rect: rl.Rectangle, alpha: float, visible: bool) -> None:
     sm = ui_state.sm
     now = rl.get_time()
-    if ui_state.started:
+    live = ui_state.started and ui_state.received_since_started('selfdriveState')  # KOVA kova_up10_1215 5부: #39466 (was: ui_state.started)
+    if live:
       personality = sm['selfdriveState'].personality.raw
       levels = 4 if sm['selfdriveState'].personalityLevels == 4 else 3
     else:
       personality, levels = ui_state.personality_param, ui_state.personality_levels_param
     personality = clamp_personality(personality, levels)
-    if self._personality is not None and personality != self._personality:
+    # KOVA kova_up10_1215 5부: no highlight where the remembered level gives way to this drive's (#39466), as before when it was not drawn
+    if self._personality is not None and personality != self._personality and live == self._personality_live:
       self._personality_changed_time = now
-    self._personality = personality
+    self._personality, self._personality_live = personality, live
     # hold the highlight until the bars show
     if not visible and now - self._personality_changed_time < HIGHLIGHT_TIME:
       self._personality_changed_time = now
