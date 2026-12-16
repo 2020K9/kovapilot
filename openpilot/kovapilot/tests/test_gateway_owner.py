@@ -124,7 +124,8 @@ def test_offroad_alert_is_declared_for_both_device_screens():
   params = Params()
   show_pairing_code(params, "042195")
   assert params.values[OFFROAD_ALERT]["extra"] == "042195"
-  assert params.values[OFFROAD_ALERT]["text"].replace("%1", "042195").startswith("KovaLink pairing code: 042195.")
+  # KOVA kova_kovaweb_1216_move: the guidance text says kovaweb (was 'KovaLink pairing code: 042195. Enter it in the KovaLink app')
+  assert params.values[OFFROAD_ALERT]["text"].replace("%1", "042195").startswith("kovaweb code: 042195. Enter it on kovaweb")
   show_pairing_code(params, None)
   assert OFFROAD_ALERT not in params.values
 

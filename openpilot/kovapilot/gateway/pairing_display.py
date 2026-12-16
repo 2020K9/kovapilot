@@ -34,7 +34,7 @@ class PairingDisplay:
         rl.draw_text_ex(gui_app.font(), f"kovaweb {code}", rl.Vector2(16, 12), 26, 1, rl.WHITE)
         return
       size = 38 if width < 1400 else 58
-      label = f"KovaLink: {code}"
+      label = f"kovaweb: {code}"  # KOVA kova_kovaweb_1216_move: the code logs in on kovaweb (was 'KovaLink:')
       at = rl.Vector2((width - rl.measure_text_ex(gui_app.font(), label, size, 1).x) / 2, 12)
       rl.draw_rectangle_rounded(rl.Rectangle(at.x - 12, 4, width - 2 * at.x + 24, size * 1.6), 0.2, 8, rl.BLACK)
       rl.draw_text_ex(gui_app.font(), label, at, size, 1, rl.WHITE)

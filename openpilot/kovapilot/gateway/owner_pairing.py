@@ -16,9 +16,10 @@ from openpilot.kovapilot.gateway.pairing_stop import OFFROAD_ALERT
 CODE_SECONDS = 120
 MAX_ATTEMPTS = 5
 MIN_START_INTERVAL = 3.0
-# KOVA kova_kovaweb_1216: the code is typed on kovaweb now; this text stays (it is also the declared text of the stock
-# alerts_offroad.json entry and its translations) - RESULT 8 'next'.
-ALERT_TEXT = "KovaLink pairing code: %1. Enter it in the KovaLink app within 2 minutes."
+# KOVA kova_kovaweb_1216_move (janpoo 12/16 18:28 order 3, the guidance text): the code is typed on kovaweb, the comma settings
+# web page in the phone browser, so the comma says so (the same text is declared in alerts_offroad.json; 1.0 shows offroad
+# alert texts as they are, none of them is translated). KOVA: 콤마 화면 코드 안내 글을 kovaweb 으로.
+ALERT_TEXT = "kovaweb code: %1. Enter it on kovaweb in the phone browser within 2 minutes."
 
 
 def show_pairing_code(params, code: str | None, *, local_deadline=False) -> None:

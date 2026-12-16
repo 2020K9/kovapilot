@@ -75,7 +75,7 @@
     "icon": "icons_mici/settings/device/green_settings.png"
   },
   "Offroad_KovaLinkPairing": {
-    "text": "KovaLink pairing code: %1. Enter it in the KovaLink app within 2 minutes.",
+    "text": "kovaweb code: %1. Enter it on kovaweb in the phone browser within 2 minutes.",
     "severity": 0
   }
 }
