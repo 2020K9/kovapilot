@@ -5,9 +5,16 @@ from types import SimpleNamespace
 from aiohttp.test_utils import TestClient, TestServer
 
 from openpilot.kovapilot.config.kova_params import KovaParamsStore
-from openpilot.kovapilot.gateway.app import create_app
+from openpilot.kovapilot.gateway.app import LINK_READ_ONLY_MESSAGE, create_app
 from openpilot.kovapilot.gateway.git_maintenance import GitRepository
 from openpilot.kovapilot.gateway.telemetry import parked_for_settings, road_scene
+
+# KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): the link's git plan/switch/
+# reset/apply are writes, refused for every client before anything of them runs (0c2388259 [전달 ②]), and GET /v1/git/branches
+# lists the origin branches as last fetched - no fetch into the running checkout any more (2bd5c7f19 [전달 ② 보강]). The scenes
+# stay; a plan the link no longer makes has no digest, what the device answered is used as it comes. Choosing a version moved
+# to kovaweb, prepared outside the running folder (test_git_stage_1216). KOVA: 링크 Git 쓰기 403 · 목록은 받기 없이 읽기.
+REFUSED = {"error": {"code": "link_read_only", "message": LINK_READ_ONLY_MESSAGE}}
 
 
 def test_kovalink_transports(tmp_path):
@@ -37,12 +44,13 @@ def test_kovalink_transports(tmp_path):
       assert await response.json() == {"sdp": "v=0\r\n", "type": "answer"}
       assert (await client.post("/v1/stream", json={"sdp": "v=0", "cameras": ["driver"]})).status == 400
       assert (await (await client.get("/v1/git/status")).json())["head"] == head
-      assert (await (await client.get("/v1/git/branches")).json())["branches"] == [{"name": "main", "commit": head}]
+      # never fetched: the list is the origin branches as last fetched - none yet
+      assert (await (await client.get("/v1/git/branches")).json())["branches"] == []
       assert (await (await client.get("/v1/git/log?limit=1")).json())["entries"][0]["subject"] == "fixture"
       plan = await (await client.post("/v1/git/reset", json={"branch": "main", "commit": head})).json()
-      assert plan["commit"] == head and plan["mutationEnabled"] is False
-      assert (await client.post("/v1/git/reset", json={"branch": "main", "commit": "0" * 40})).status == 400
-      assert (await client.post("/v1/git/apply", json={"planDigest": plan["planDigest"]})).status == 403
+      assert plan == REFUSED and "mutationEnabled" not in plan
+      assert (await client.post("/v1/git/reset", json={"branch": "main", "commit": "0" * 40})).status == 403
+      assert (await client.post("/v1/git/apply", json={"planDigest": plan.get("planDigest")})).status == 403
       assert (await client.get("/v1/git/status", headers={"Origin": "https://example.invalid"})).status == 403
       assert (await client.get("/v1/git/status", headers={"Host": "example.invalid"})).status == 403
     assert git("rev-parse", "HEAD") == head
@@ -84,12 +92,13 @@ def test_git_status_and_preview_return_commits_when_worktree_scan_times_out(tmp_
       assert status["dirtyKnown"] is False
       assert status["dirty"] is True
       response = await client.post("/v1/git/switch", json={"branch": "other"})
-      assert response.status == 200
+      assert response.status == 403
       plan = await response.json()
-      assert plan["beforeHead"] == head and plan["commit"] == target
-      assert plan["changedFileCount"] == 1
-      assert plan["dirtyKnown"] is False and plan["dirty"] is True
-      assert plan["mutationEnabled"] is False
+      # no preview from the link: nothing of the target, the changed files or the worktree is computed
+      assert "beforeHead" not in plan and "commit" not in plan
+      assert "changedFileCount" not in plan
+      assert "dirtyKnown" not in plan and "dirty" not in plan
+      assert plan == REFUSED
       assert (await client.post("/v1/git/apply", json={})).status == 403
 
   asyncio.run(run())
@@ -122,13 +131,14 @@ def test_gateway_fetches_current_branch_tips_without_changing_checkout(tmp_path)
       response = await client.get("/v1/git/branches")
       assert response.status == 200
       branches = {branch["name"]: branch["commit"] for branch in (await response.json())["branches"]}
-      assert branches == {"main": installed, "next": listed}
+      # no fetch: the branches as the clone last fetched them (main at the installed commit), not the remote's new "next"
+      assert branches == {"main": installed} and listed not in branches.values()
 
       newer = commit("latest while preview opens")
       response = await client.post("/v1/git/plan", json={"operation": "switch", "branch": "next"})
-      assert response.status == 200
+      assert response.status == 403
       plan = await response.json()
-      assert plan["commit"] == newer and plan["beforeHead"] == installed
+      assert plan == REFUSED and "commit" not in plan and newer != installed
       assert git(local, "rev-parse", "HEAD") == installed
       assert git(local, "status", "--porcelain") == ""
       assert fetch_head.read_text() == "existing updater marker"
@@ -141,10 +151,12 @@ def test_gateway_fetches_current_branch_tips_without_changing_checkout(tmp_path)
       assert (await response.json())["branches"] == [{"name": "main", "commit": installed}]
 
       git(local, "remote", "set-url", "origin", str(tmp_path / "missing"))
-      for response in (await client.get("/v1/git/branches"),
-                       await client.post("/v1/git/plan", json={"operation": "switch", "branch": "next"})):
-        assert response.status == 503
-        assert (await response.json())["error"]["code"] == "git_unavailable"
+      # the list does not ask the (missing) origin; the preview is refused before it would
+      for response, expected in ((await client.get("/v1/git/branches"), (200, None)),
+                                 (await client.post("/v1/git/plan", json={"operation": "switch", "branch": "next"}),
+                                  (403, "link_read_only"))):
+        assert response.status == expected[0]
+        assert (await response.json()).get("error", {}).get("code") == expected[1]
 
   asyncio.run(run())
 
@@ -169,23 +181,24 @@ def test_authorized_git_apply_queues_pinned_target_and_does_not_change_live_chec
     async with TestClient(TestServer(app)) as client:
       data = {"operation": "switch", "branch": "next"}
       async with client.post("/v1/git/plan", json=data) as response:
-        assert response.status == 200
+        assert response.status == 403
         plan = await response.json()
-      assert plan["commit"] == target and plan["mutationEnabled"]
-      assert (await client.post("/v1/git/apply", json=dict(data, planDigest="0" * 64))).status == 409
+      assert plan == REFUSED and "mutationEnabled" not in plan
+      assert (await client.post("/v1/git/apply", json=dict(data, planDigest="0" * 64))).status == 403
       edit = tmp_path / "untracked"
       edit.touch()
       # A new local file changes the preview; the change removes it (janpoo6427 2026-11-30).
-      assert (await client.post("/v1/git/apply", json=dict(data, planDigest=plan["planDigest"]))).status == 409
+      assert (await client.post("/v1/git/apply", json=dict(data, planDigest=plan.get("planDigest")))).status == 403
       plan = await (await client.post("/v1/git/plan", json=data)).json()
-      assert plan["dirty"] is True and plan["dirtyFiles"] == ["untracked"] and plan["mutationEnabled"]
+      assert plan == REFUSED and "dirtyFiles" not in plan and edit.exists()
       assert not jobs
-      async with client.post("/v1/git/apply", json=dict(data, planDigest=plan["planDigest"])) as response:
-        assert response.status == 202
-        assert (await response.json())["maintenance"]["phase"] == "queued"
-      assert jobs[0]["beforeHead"] == installed
-      assert jobs[0]["commit"] == jobs[0]["branchHead"] == target
-      assert (await client.post("/v1/git/apply", json=dict(data, planDigest=plan["planDigest"]))).status == 403
+      async with client.post("/v1/git/apply", json=dict(data, planDigest=plan.get("planDigest"))) as response:
+        assert response.status == 403
+        assert (await response.json()) == REFUSED
+      # nothing queued: the live checkout stays on main at the installed commit
+      assert jobs == [] and git("rev-parse", "--abbrev-ref", "HEAD") == "main"
+      assert git("rev-parse", "HEAD") == installed != target
+      assert (await client.post("/v1/git/apply", json=dict(data, planDigest=plan.get("planDigest")))).status == 403
       assert git("rev-parse", "HEAD") == installed
 
   asyncio.run(run())

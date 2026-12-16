@@ -8,7 +8,6 @@ commit written before the change.
 """
 
 import asyncio
-import json
 import os
 import shutil
 import stat
@@ -344,30 +343,33 @@ def test_gateway_changes_another_branch_commit_while_driving(repos):
     app = create_app(KovaParamsStore(None), lambda: False, git=repo)
     async with TestClient(TestServer(app)) as client:
       status = await (await client.get("/v1/git/status")).json()
-      assert status["mutationEnabled"] is True and status["parked"] is False and status["inPlace"] is True
+      # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link is never authorized for a change
+      # (mutationEnabled false) and its plan/apply are refused (0c2388259 [전달 ②]) - nothing is queued, the live checkout,
+      # its edit and the state file stay; kovaweb prepares a version outside the running folder (test_git_stage_1216).
+      # KOVA: 링크 Git 바꾸기 거절 · 실행 폴더·고친 파일·상태 파일 그대로.
+      assert status["mutationEnabled"] is False and status["parked"] is False and status["inPlace"] is True
       assert status["dirty"] is True and status["dirtyFiles"] == ["a.txt"] and status["dirtyCount"] == 1
       log = await (await client.get("/v1/git/log", params={"branch": "next"})).json()
       assert [entry["commit"] for entry in log["entries"]][:2] == [r.n2, r.n1]
       assert (await client.get("/v1/git/log", params={"branch": "missing"})).status == 400
       data = {"operation": "reset", "branch": "next", "commit": r.n1}
       plan = await (await client.post("/v1/git/plan", json=data)).json()
-      assert plan["mutationEnabled"] is True and plan["guarded"] is False and plan["beforeBranch"] == "main"
-      assert (await (await client.post("/v1/git/plan", json={"operation": "switch", "branch": "main"})).json())["guarded"]
-      async with client.post("/v1/git/apply", json=dict(data, planDigest=plan["planDigest"])) as response:
-        assert response.status == 202
-        assert (await response.json())["maintenance"]["phase"] == "queued"
+      assert plan["error"]["code"] == "link_read_only" and "guarded" not in plan and "beforeBranch" not in plan
+      assert (await (await client.post("/v1/git/plan", json={"operation": "switch", "branch": "main"})).json())["error"]["code"] == "link_read_only"
+      async with client.post("/v1/git/apply", json=dict(data, planDigest=plan.get("planDigest"))) as response:
+        assert response.status == 403
+        assert (await response.json())["error"]["code"] == "link_read_only"
       for _ in range(600):
         status = await (await client.get("/v1/git/status")).json()
-        if status["maintenance"]["phase"] != "queued":
+        if (status["maintenance"] or {}).get("phase") != "queued":
           break
         await asyncio.sleep(0.1)
-      assert status["maintenance"] == {"phase": "staged", "branch": "next", "commit": r.n1, "beforeHead": r.c2,
-                                       "beforeBranch": "main"}
-      assert status["head"] == r.n1 and status["branch"] == "next" and status["dirty"] is False
+      assert status["maintenance"] is None
+      assert status["head"] == r.c2 and status["branch"] == "main" and status["dirty"] is True
 
   asyncio.run(run())
-  assert json.loads((link_switch.state_dir(r.live) / "state.json").read_text())["phase"] == "staged"
-  assert link_switch.checkout(r.live) == (r.n1, "next")
+  assert not (link_switch.state_dir(r.live) / "state.json").exists()
+  assert link_switch.checkout(r.live) == (r.c2, "main")
 
 
 def test_gateway_waits_for_an_idle_updater_and_one_change_at_a_time(repos):
