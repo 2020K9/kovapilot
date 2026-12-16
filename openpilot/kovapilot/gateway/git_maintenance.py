@@ -140,11 +140,12 @@ class GitRepository:
     except (OSError, subprocess.SubprocessError) as exc:
       raise GitFetchError("could not refresh origin") from exc
 
-  def branches(self):
-    return self._fresh_branches(partial(self.run, deadline=monotonic() + PREVIEW_TIMEOUT))
+  def branches(self, fetch=True):
+    """fetch False (KOVA kova_kovaweb_1216, KovaLink reads only): the origin branches as last fetched, nothing written."""
+    return self._fresh_branches(partial(self.run, deadline=monotonic() + PREVIEW_TIMEOUT), fetch=fetch)
 
-  def _fresh_branches(self, run):
-    if not self.pending():
+  def _fresh_branches(self, run, fetch=True):
+    if fetch and not self.pending():
       self._fetch_origin(run)
     refs = run("for-each-ref", "--count=256", "--format=%(refname:lstrip=3)%09%(objectname)%09%(symref)", "refs/remotes/origin/")
     return [{"name": name, "commit": commit} for name, commit, symbolic in (line.split("\t") for line in refs.splitlines())

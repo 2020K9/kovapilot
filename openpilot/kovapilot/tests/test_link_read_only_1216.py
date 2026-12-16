@@ -114,7 +114,7 @@ def test_every_route_is_in_the_table(tmp_path, monkeypatch):
   assert not LINK_READS & LINK_WRITES
   assert routes <= LINK_READS | LINK_WRITES, routes - (LINK_READS | LINK_WRITES)
   assert (LINK_READS | LINK_WRITES) - routes == NOT_ROUTES
-  assert ("POST", "/v1/stream") in LINK_READS and ("GET", "/v1/git/branches") in LINK_WRITES
+  assert ("POST", "/v1/stream") in LINK_READS and ("GET", "/v1/git/branches") in LINK_READS
 
 
 def _url_path(path):
@@ -193,6 +193,9 @@ def test_reads_answer_as_before(tmp_path, monkeypatch):
             assert status["mutationBlock"] == "authorization" and status["head"]
           async with client.get(base + "/v1/git/log", headers=auth) as r:
             assert r.status == 200 and len((await r.json())["entries"]) == 1
+          # the branches as last fetched: no fetch (this repository has no origin - a fetch would answer 503)
+          async with client.get(base + "/v1/git/branches", headers=auth) as r:
+            assert r.status == 200 and (await r.json()) == {"branches": []}
           async with client.get(base + "/v1/models", headers=auth) as r:
             assert r.status == 200 and (await r.json()) == {"authorized": False}
           async with client.get(base + "/v1/models/jobs/x", headers=auth) as r:

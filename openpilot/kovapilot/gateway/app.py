@@ -45,15 +45,16 @@ MAX_REQUEST_BYTES = 64 * 1024
 # every route of this API is a read or a write in one table. A write is refused for every client - KovaLink of any version, over
 # Wi-Fi, the VPN or loopback, with or without the owner token: device changes moved to kovaweb (gateway/kovaweb/). Reads stay
 # as they were; the camera offer (POST /v1/stream) is a read negotiation that changes nothing on the device. GET /v1/git/branches
-# is a write: it fetches origin into the running checkout. An unknown method or route that is not GET is refused too.
+# reads the origin branches as last fetched (no fetch into the running checkout any more). An unknown method or route that is
+# not GET is refused too.
 # KOVA: 링크 API 쓰기 전부 거절(앱 판·토큰·Wi-Fi/VPN/루프백 상관없음), 읽기는 그대로.
 LINK_READS = frozenset({
   ("GET", "/v1/health"), ("GET", "/v1/kova-params"), ("GET", "/v1/vehicle-info"), ("GET", "/v1/telemetry"),
-  ("POST", "/v1/stream"), ("GET", "/v1/git/status"), ("GET", "/v1/git/log"), ("GET", "/v1/lab-access"), ("GET", "/v1/vpn"),
-  ("GET", "/v1/models"), ("GET", "/v1/models/jobs/{job_id}"),
+  ("POST", "/v1/stream"), ("GET", "/v1/git/status"), ("GET", "/v1/git/log"), ("GET", "/v1/git/branches"), ("GET", "/v1/lab-access"),
+  ("GET", "/v1/vpn"), ("GET", "/v1/models"), ("GET", "/v1/models/jobs/{job_id}"),
 })
 LINK_WRITES = frozenset({
-  ("POST", "/v1/kova-params/update"), ("GET", "/v1/git/branches"), ("POST", "/v1/git/plan"), ("POST", "/v1/git/switch"),
+  ("POST", "/v1/kova-params/update"), ("POST", "/v1/git/plan"), ("POST", "/v1/git/switch"),
   ("POST", "/v1/git/reset"), ("POST", "/v1/git/apply"), ("POST", "/v1/device/restart"), ("POST", "/v1/owner/pair"),
   ("POST", "/v1/owner/confirm"), ("POST", "/v1/lab-access/install"), ("POST", "/v1/lab-access/keys"),
   ("POST", "/v1/lab-access/keys/remove"), ("POST", "/v1/vpn/connect"), ("POST", "/v1/vpn/stop"), ("POST", "/v1/vpn/disconnect"),
@@ -567,7 +568,8 @@ async def git_api(request):
       # KOVA kova_kovaweb_1216: KovaLink is never authorized for a change (mutationEnabled false, mutationBlock authorization)
       callback, args = repo.status, (False,)
     elif action == "branches":
-      callback, args = repo.branches, ()
+      # KOVA kova_kovaweb_1216: read only - nothing is fetched into the running checkout
+      callback, args = repo.branches, (False,)
     else:
       body = await request.json()
       if not isinstance(body, dict) or set(body) - {"operation", "branch", "commit"}:
