@@ -23,7 +23,10 @@ DESCRIPTIONS = {
   "DisengageOnAccelerator": tr_noop("When enabled, pressing the accelerator pedal will disengage openpilot."),
   "LongitudinalPersonality": tr_noop(
     "Standard is recommended. Aggressive follows closer, with firmer gas and braking. " +
-    "Relaxed follows at the same distance as Standard, with gentler acceleration. " +
+    # KOVA kova_up10_1215 6부 (janpoo 12/16 16:40:36 '2. B'): relaxed (1.75 s, not comma 1.0's 1.45) and our fourth level (Relaxed+) as they
+    # drive, ko in translations/app_ko.po. KOVA: 편안·넷째 칸 = 우리 동작대로(1.0 '표준과 같은 간격' 아님), 한국어는 app_ko.po.
+    "Relaxed follows farther back than Standard, with gentler acceleration. " +
+    "Relaxed+ (cars with four distance steps) follows farthest back, with the gentlest acceleration. " +
     "On supported cars, you can cycle through these personalities with your steering wheel distance button."
   ),
   "IsLdwEnabled": tr_noop(
