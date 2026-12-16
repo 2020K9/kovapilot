@@ -94,6 +94,9 @@ RETIRED_KEYS = frozenset({"cruise.lead_restart_response", "steering.trailer_mode
                           ADRV_BLINKER_HOLD_RETIRED_KEY,  # KOVA kova_adrvonly2_1210
                           *RENAMED_KEYS})
 CATALOG_PATH = Path(__file__).with_name("kova_params.json")
+# KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '3.A'): the schema next to the catalog; both files make the stamp of the checked
+# catalog (load_bundled_catalog). KOVA: 검사한 카탈로그 도장에 같이 넣는 스키마 파일.
+SCHEMA_PATH = Path(__file__).with_name("kova_params.schema.json")
 # kova_settingsfix_1204 (janpoo 12/04 11:15, 13:47, 13:54): kova_params.json is the one definition of every setting. A setting
 # with "storage" is kept outside the KovaParams store (a stock Params key the gateway reads and writes: openpilot
 # longitudinal, automatic updates); every other one is a KovaParams value.
@@ -187,15 +190,47 @@ class ParamsKovaParamsBackend:
     return Path(self._params.get_param_path(KOVA_PARAMS_KEY)).exists()
 
 
+# KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '3.A'): the bundled catalog as checked, kept with the stamp of its files (path,
+# inode, mtime_ns, size of kova_params.json and of the schema). Every KovaParamsStore() read the catalog and ran the whole check
+# again (plannerd reads settings every frame), and with gc off in the realtime processes the check's leftovers grew plannerd by
+# about 1.2 MB a minute on the car (00000828, 66 -> 236 MB). The same stamp: a copy of what was checked, no check; another stamp
+# (or none): read and checked again, an invalid catalog raises as before (never kept). The saved values (Params) are read every
+# time as before. KOVA: 검사한 카탈로그를 파일 도장과 기억 — 같으면 사본만, 바뀌면(도장 없으면) 다시 읽고 검사, 설정 값은 매번 읽음.
+_checked_catalog: tuple[tuple[Any, ...], dict[str, Any]] | None = None
+_checked_lock = RLock()
+
+
+def _catalog_files_stamp() -> tuple[Any, ...] | None:
+  """(path, inode, mtime_ns, size) of the catalog and of the schema; None when the catalog cannot be seen (a missing schema
+  counts as a stamp of its own)."""
+  stamps: list[tuple[Any, ...]] = []
+  for path in (CATALOG_PATH, SCHEMA_PATH):
+    try:
+      st = path.stat()
+    except OSError:
+      if path == CATALOG_PATH:
+        return None
+      stamps.append((str(path), None))
+      continue
+    stamps.append((str(path), st.st_ino, st.st_mtime_ns, st.st_size))
+  return tuple(stamps)
+
+
 def load_bundled_catalog() -> dict[str, Any]:
-  with CATALOG_PATH.open(encoding="utf-8") as catalog_file:
-    catalog = json.load(catalog_file)
-  validate_catalog(catalog)
-  for setting in catalog["settings"]:
-    if setting["type"] not in ("integer", "number", "enum") or any(type(option) is not int for option in setting.get("options", [])):
-      raise KovaParamsValidationError(f"bundled setting {setting['key']} must have numeric values")
-  _validate_bundled_definition(catalog)
-  return catalog
+  global _checked_catalog
+  with _checked_lock:
+    stamp = _catalog_files_stamp()
+    if stamp is not None and _checked_catalog is not None and _checked_catalog[0] == stamp:
+      return deepcopy(_checked_catalog[1])
+    with CATALOG_PATH.open(encoding="utf-8") as catalog_file:
+      catalog = json.load(catalog_file)
+    validate_catalog(catalog)
+    for setting in catalog["settings"]:
+      if setting["type"] not in ("integer", "number", "enum") or any(type(option) is not int for option in setting.get("options", [])):
+        raise KovaParamsValidationError(f"bundled setting {setting['key']} must have numeric values")
+    _validate_bundled_definition(catalog)
+    _checked_catalog = (stamp, deepcopy(catalog)) if stamp is not None else None
+    return catalog
 
 
 def _validate_bundled_definition(catalog: dict[str, Any]) -> None:
@@ -355,8 +390,13 @@ def _validate_dependencies(settings: list[dict[str, Any]], locales: set[str], co
       visit(parent, (*path, key))
     done.add(key)
 
-  for key in by_key:
-    visit(key, ())
+  try:
+    for key in by_key:
+      visit(key, ())
+  finally:
+    # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '3.A'): visit refers to itself through its closure cell, a cycle only the garbage
+    # collector frees - off in openpilot's realtime processes (common/realtime.py), so every check stayed. KOVA: visit 고리 끊기.
+    visit = None
 
 
 def _validate_conditions(catalog: dict[str, Any], locales: set[str]) -> set[str] | None:
@@ -479,8 +519,11 @@ def validate_catalog(catalog: Any) -> None:
 class KovaParamsStore:
   def __init__(self, backend: KovaParamsBackend, catalog: dict[str, Any] | None = None) -> None:
     self._backend = backend
-    self._catalog = deepcopy(catalog) if catalog is not None else load_bundled_catalog()
-    validate_catalog(self._catalog)
+    if catalog is not None:
+      self._catalog = deepcopy(catalog)
+      validate_catalog(self._catalog)
+    else:  # KOVA kova_drive10_1216: the bundled one is checked in load_bundled_catalog (once per file stamp). KOVA: 묶음 카탈로그는 도장마다 한 번
+      self._catalog = load_bundled_catalog()
     # the values this store keeps: every setting without a storage of its own (kova_settingsfix_1204)
     self._settings = {setting["key"]: setting for setting in kova_params_settings(self._catalog)}
     self._lock = RLock()
