@@ -74,6 +74,12 @@ def owner_part(pairing, state=None, registry=None):
     label = (request.headers.get("User-Agent") or "")[:60]
     try:
       if mode == "recover":
+        # KOVA kova_kovaweb_1216_fix2 [인증 고침 A3] (비서실장님 코드 검토): the security generation moves on first, in one write
+        # (gateway/auth_generation.py) - from that moment every older KovaLink token (owner or read) and every older web session
+        # fails. Only then the registries are emptied and the new session made. The first write failing changes nothing (503);
+        # anything failing after it leaves the old ones dead and only this login answers 503 (a new code does it again).
+        # KOVA: 세대 먼저 → 지우기 → 새 세션, 어디서 실패해도 옛 것은 이미 무효.
+        await asyncio.to_thread(sessions.generation.bump)
         if registry is not None:
           await asyncio.to_thread(registry.clear)
         secret = await asyncio.to_thread(sessions.create, label, replace_all=True)

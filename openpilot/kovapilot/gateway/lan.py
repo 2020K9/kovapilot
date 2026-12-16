@@ -20,6 +20,7 @@ from aiohttp import web
 
 
 from openpilot.kovapilot.gateway import wifi
+from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
 from openpilot.kovapilot.gateway.owner_registry import OWNER_FILE, OwnerRegistry
 from openpilot.kovapilot.gateway.wifi import PRIVATE_NETWORKS, WIFI_INTERFACE
 
@@ -44,8 +45,14 @@ class LanAccess:
     return next(iter(self.owner_secrets), None)
 
   @cached_property
+  def generation(self) -> AuthGeneration:
+    """KOVA kova_kovaweb_1216_fix2 [인증 고침 A3]: the security generation of the owners, the read tokens and kovaweb's sessions
+    (one file next to the owner registry; in memory without one)."""
+    return AuthGeneration(self.owner_file.parent / GENERATION_FILE if self.owner_file is not None else None)
+
+  @cached_property
   def registry(self) -> OwnerRegistry | None:
-    return OwnerRegistry(self.owner_file) if self.owner_file is not None else None
+    return OwnerRegistry(self.owner_file, self.generation) if self.owner_file is not None else None
 
   @property
   def owner_secrets(self) -> tuple[bytes, ...]:

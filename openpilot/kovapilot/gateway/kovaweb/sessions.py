@@ -23,6 +23,8 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
+from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
+
 SESSIONS_FILE = "kovaweb_sessions.json"
 COOKIE = "kovaweb"
 SESSION_SECONDS = 30 * 24 * 3600
@@ -44,10 +46,15 @@ def csrf_token(secret: str) -> str:
 class WebSessions:
   """path None: kept in memory only (a gateway without an identity folder)."""
 
-  def __init__(self, path: Path | None, *, clock=time.time, new_secret=lambda: secrets.token_hex(32)):  # noqa: TID251 (expiry outlives a restart)
+  def __init__(self, path: Path | None, *, clock=time.time, new_secret=lambda: secrets.token_hex(32),  # noqa: TID251 (expiry outlives a restart)
+               generation: AuthGeneration | None = None):
     self.path = path
     self.clock = clock
     self.new_secret = new_secret
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A3]: a session counts in the security generation it was made in only (no field: 0);
+    # the gateway hands the one of its KovaLink tokens (LanAccess.generation - the same file next to the owner registry)
+    self.generation = generation if generation is not None else AuthGeneration(
+      path.parent / GENERATION_FILE if path is not None else None)
     self._memory: dict[str, dict] = {}
     self._lock = threading.RLock()
 
@@ -70,7 +77,7 @@ class WebSessions:
     for ident, entry in sessions.items():
       if (not IDENT.fullmatch(ident) or not isinstance(entry, dict) or not isinstance(entry.get("digest"), str) or
           not SECRET.fullmatch(entry["digest"]) or type(entry.get("created")) is not int or type(entry.get("expires")) is not int or
-          not isinstance(entry.get("label"), str)):
+          not isinstance(entry.get("label"), str) or ("generation" in entry and type(entry["generation"]) is not int)):
         raise ValueError("invalid session entry")
     return sessions
 
@@ -109,7 +116,8 @@ class WebSessions:
     return {k: v for k, v in sessions.items() if v["expires"] > now}
 
   def create(self, label: str = "", *, replace_all: bool = False) -> str:
-    """A new session; replace_all (recovery): every other session goes in the same write."""
+    """A new session; replace_all (recovery): every other session goes in the same write. It is made in the current generation
+    (unreadable: GenerationUnreadable, a ValueError - no session); sessions of other generations are dropped from the record."""
     secret = self.new_secret()
     if not SECRET.fullmatch(secret):
       raise ValueError("session secret must be 64 hex")
@@ -117,28 +125,31 @@ class WebSessions:
     label = "".join(ch for ch in label if ch.isprintable())[:60]
 
     def add(sessions):
-      live = {} if replace_all else self._live(sessions, now)
+      generation = self.generation.current()
+      live = {} if replace_all else {k: v for k, v in self._live(sessions, now).items() if v.get("generation", 0) == generation}
       while len(live) >= MAX_SESSIONS:
         live.pop(min(live, key=lambda k: live[k]["created"]))
       ident = secrets.token_hex(8)
-      live[ident] = {"digest": _digest(secret), "created": now, "expires": now + SESSION_SECONDS, "label": label}
+      live[ident] = {"digest": _digest(secret), "created": now, "expires": now + SESSION_SECONDS, "label": label,
+                     "generation": generation}
       sessions.clear()
       sessions.update(live)
     self._update(add)
     return secret
 
   def lookup(self, secret: str | None) -> str | None:
-    """The session id of a live session, else None (unreadable records: None)."""
+    """The session id of a live session of the current generation, else None (unreadable records or generation: None)."""
     if not isinstance(secret, str) or not SECRET.fullmatch(secret):
       return None
     try:
       sessions = self._read()
+      generation = self.generation.current()
     except (ValueError, OSError):
       return None
     digest = _digest(secret)
     now = int(self.clock())
     for ident, entry in sessions.items():
-      if hmac.compare_digest(entry["digest"], digest) and entry["expires"] > now:
+      if hmac.compare_digest(entry["digest"], digest) and entry["expires"] > now and entry.get("generation", 0) == generation:
         return ident
     return None
 
@@ -151,7 +162,8 @@ class WebSessions:
 
   def count(self) -> int:
     try:
-      return len(self._live(self._read(), int(self.clock())))
+      generation = self.generation.current()
+      return sum(v.get("generation", 0) == generation for v in self._live(self._read(), int(self.clock())).values())
     except (ValueError, OSError):
       return 0
 

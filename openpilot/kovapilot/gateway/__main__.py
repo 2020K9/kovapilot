@@ -175,7 +175,10 @@ def main() -> None:
     # the Wi-Fi address; the parts are added below. KOVA: kovaweb — 기기 바꾸기는 이 웹에서.
     from openpilot.kovapilot.gateway.kovaweb.app import WEB_PORT, create_web_app, session_file
     from openpilot.kovapilot.gateway.kovaweb.sessions import WebSessions
-    web_sessions = WebSessions(session_file(lan[0].owner_file.parent if lan[0].owner_file is not None else None))
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A3]: the web sessions take the security generation of the KovaLink tokens (one file
+    # next to the owner registry) - a recovery moves it on for both at once
+    web_sessions = WebSessions(session_file(lan[0].owner_file.parent if lan[0].owner_file is not None else None),
+                               generation=lan[0].generation)
     web_parts: list = []
     # owner registration with the comma-screen code (kovaweb/pairing.py): add, or recovery (every old owner and session ends)
     from openpilot.kovapilot.gateway.kovaweb.pairing import owner_part

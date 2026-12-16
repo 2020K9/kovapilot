@@ -13,14 +13,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from openpilot.kovapilot.gateway import DEVICE_PACKAGES
+from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
 
 OWNER_FILE = "owner.sha256"  # Keep the legacy path, including for an offline identity reset.
 HEX = re.compile(r"[0-9a-f]{64}")
 
 
 class OwnerRegistry:
-  def __init__(self, path: Path):
+  def __init__(self, path: Path, generation: AuthGeneration | None = None):
     self.path = path
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A3]: an entry counts in its own generation only (no field: 0, made before it
+    # existed); the generation file is next to this one unless the gateway hands its own (gateway/auth_generation.py)
+    self.generation = generation if generation is not None else AuthGeneration(path.parent / GENERATION_FILE)
 
   def _read(self):
     try:
@@ -40,13 +44,16 @@ class OwnerRegistry:
     owners = doc["owners"]
     for ident, entry in owners.items():
       if (not re.fullmatch(r"legacy|[0-9a-f]{16}", ident) or not isinstance(entry, dict)
-          or not all(isinstance(entry.get(k), str) for k in ("digest", "registered", "label")) or not HEX.fullmatch(entry["digest"])):
+          or not all(isinstance(entry.get(k), str) for k in ("digest", "registered", "label")) or not HEX.fullmatch(entry["digest"])
+          or ("generation" in entry and (type(entry["generation"]) is not int or entry["generation"] < 0))):
         raise ValueError("invalid owner entry")
     return owners
 
   def digests(self):
     try:
-      return tuple(bytes.fromhex(entry["digest"]) for entry in self._read().values())
+      # KOVA kova_kovaweb_1216_fix2 [인증 고침 A3]: only the entries of the current generation (an unreadable generation: none)
+      current = self.generation.current()
+      return tuple(bytes.fromhex(entry["digest"]) for entry in self._read().values() if entry.get("generation", 0) == current)
     except (ValueError, OSError):
       return ()  # Unreadable credentials never authorize a request.
 
@@ -72,12 +79,14 @@ class OwnerRegistry:
 
   def register(self, digest, replace=False, previous=None):
     def add(owners):
+      generation = self.generation.current()  # KOVA fix2 A3: made in this generation (unreadable: nothing is written)
       if any(e["digest"] == digest.hex() for e in owners.values()):
         raise ValueError("duplicate owner")
       if previous is not None:
         for entry in owners.values():
           if entry["digest"] == previous.hex():
             entry["digest"] = digest.hex()
+            entry["generation"] = generation
             return  # Same authorized phone: rotate in place, retaining its ID and label.
         raise ValueError("previous owner no longer registered")
       ident = secrets.token_hex(8)
@@ -85,7 +94,8 @@ class OwnerRegistry:
         raise ValueError("duplicate identifier")
       if replace:
         owners.clear()
-      owners[ident] = {"registered": datetime.now(UTC).isoformat(timespec="seconds"), "label": "", "digest": digest.hex()}
+      owners[ident] = {"registered": datetime.now(UTC).isoformat(timespec="seconds"), "label": "", "digest": digest.hex(),
+                       "generation": generation}
     self._update(add)
 
   def clear(self):
