@@ -74,29 +74,33 @@ def test_gateway_restart_endpoint_and_status_flag(tmp_path):
   async def check():
     app = create_app(KovaParamsStore(NoSettings()), lambda: True, git=GitRepository(tmp_path), restart=restart)
     async with TestClient(TestServer(app)) as client:
+      # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link never restarts the comma - the
+      # status says so whatever the device allows and the request is refused before the restart path is asked
+      # (0c2388259 [전달 ②]); kovaweb restarts it (test_kovaweb_network_1216::test_restart_only_after_the_confirmation_and_once).
+      # KOVA: 링크 재시작 403 link_read_only · 재시작 0.
       assert (await (await client.get("/v1/git/status")).json())["restartEnabled"] is False
       async with client.post("/v1/device/restart") as response:
         assert response.status == 403
-        assert (await response.json())["error"]["code"] == "restart_blocked"
+        assert (await response.json())["error"]["code"] == "link_read_only"
       assert calls == []
 
       state["allowed"] = True
-      assert (await (await client.get("/v1/git/status")).json())["restartEnabled"] is True
+      assert (await (await client.get("/v1/git/status")).json())["restartEnabled"] is False
       # A web page on another origin cannot restart the comma.
       async with client.post("/v1/device/restart", headers={"Origin": "https://example.invalid"}) as response:
         assert response.status == 403
       assert calls == []
       async with client.post("/v1/device/restart") as response:
-        assert response.status == 202
-        assert await response.json() == {"restarting": True}
-      assert calls == [1]
+        assert response.status == 403
+        assert (await response.json())["error"]["code"] == "link_read_only"
+      assert calls == []
 
     # Without a restart path the status says so and the endpoint is unavailable.
     app = create_app(KovaParamsStore(NoSettings()), lambda: True, git=GitRepository(tmp_path))
     async with TestClient(TestServer(app)) as client:
       assert (await (await client.get("/v1/git/status")).json())["restartEnabled"] is False
       async with client.post("/v1/device/restart") as response:
-        assert response.status == 503
-        assert (await response.json())["error"]["code"] == "restart_unavailable"
+        assert response.status == 403
+        assert (await response.json())["error"]["code"] == "link_read_only"
 
   asyncio.run(check())

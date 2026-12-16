@@ -149,7 +149,11 @@ def test_http_start_and_confirm_use_current_stop_and_do_not_return_the_local_cod
     resp = await api.owner_pair(start)
     assert resp.status == 200 and set(json.loads(resp.text)) == {'expiresIn'}
     assert params['local'] not in resp.text
-    assert json.loads((await api.health(start)).text)['ownerPairingAllowed']
+    # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): the link health no longer offers the
+    # pairing (ownerPairing false, no ownerPairingAllowed - 0c2388259 [전달 ②]; the code logs in on kovaweb,
+    # test_kovaweb_pairing_1216). The stop rules of the code below are the ones kovaweb uses. KOVA: 링크 건강 글에 등록 안내 없음.
+    health = json.loads((await api.health(start)).text)
+    assert health['ownerPairing'] is False and 'ownerPairingAllowed' not in health
     code = params['local']
     confirm = request('/v1/owner/confirm')
     from unittest.mock import AsyncMock
@@ -159,7 +163,8 @@ def test_http_start_and_confirm_use_current_stop_and_do_not_return_the_local_cod
     blocked = await api.owner_confirm(confirm)
     assert blocked.status == 409 and json.loads(blocked.text)['error']['code'] == 'owner_pairing_not_stopped'
     assert params['local'] is None
-    assert not json.loads((await api.health(start)).text)['ownerPairingAllowed']
+    health = json.loads((await api.health(start)).text)
+    assert health['ownerPairing'] is False and 'ownerPairingAllowed' not in health
     sm['carState'].brakePressed = True
     assert (await api.owner_confirm(confirm)).status == 410
     assert not access.set_owner.called

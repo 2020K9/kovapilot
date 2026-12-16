@@ -261,7 +261,9 @@ def test_loopback_has_no_pairing():
     from aiohttp.test_utils import TestClient, TestServer
     async with TestClient(TestServer(app)) as client:
       async with client.post("/v1/owner/pair") as response:
-        assert response.status == 404
+        # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 'kovaweb A'): a link write is refused before any route
+        # is looked at (0c2388259 [전달 ②]) - loopback still has no pairing. KOVA: 링크 등록 403 link_read_only.
+        assert response.status == 403
       async with client.get("/v1/health") as response:
         body = await response.json()
         assert "owner" not in body

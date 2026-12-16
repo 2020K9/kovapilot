@@ -11,11 +11,18 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from openpilot.kovapilot.config.kova_params import KovaParamsStore
 from openpilot.kovapilot.gateway import lan
-from openpilot.kovapilot.gateway.app import create_app
+from openpilot.kovapilot.gateway.app import LINK_READ_ONLY_MESSAGE, create_app
 from openpilot.kovapilot.gateway.runtime import prepare_tls_identity
 from openpilot.kovapilot.tests.test_gateway_app import MemoryBackend
 from openpilot.kovapilot.tests.test_model_download import SHA, FakeServer
 from openpilot.kovapilot.tests.test_model_service import TEST_ID, Rig, _seen_egpu
+
+# KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): the four model writes of the
+# link (request/cancel/retry/unschedule) are refused for every client before anything of them runs (0c2388259 [전달 ②]); the
+# reads answer as before. No job is made, so the job id the old answers named does not exist: what the device answers (no job)
+# is used as it comes. Picking a model moved to kovaweb (test_kovaweb_models_1216::test_models_from_the_page).
+# KOVA: 링크 모델 쓰기 넷 403 link_read_only · 작업 0·revision 그대로 · 고르기는 kovaweb.
+REFUSED = {"error": {"code": "link_read_only", "message": LINK_READ_ONLY_MESSAGE}}
 
 
 def _rig(tmp_path):
@@ -39,26 +46,28 @@ def test_loopback_routes(tmp_path):
               "previous", "apply", "job", "storage", "actions", "models"} == set(doc)
       body = {"requestId": "g-1", "modelId": TEST_ID, "sha256": SHA, "expectedRevision": doc["revision"], "schedule": True}
       response = await client.post("/v1/models/request", json=body)
-      assert response.status == 202
-      job = (await response.json())["job"]
+      assert response.status == 403
+      job = (await response.json()).get("job") or {"jobId": None}  # refused: no job (its id is none)
       again = await client.post("/v1/models/request", json=body)
-      assert again.status == 202 and (await again.json())["job"]["jobId"] == job["jobId"]
+      assert again.status == 403 and (await again.json()) == REFUSED and job["jobId"] is None
       response = await client.get(f"/v1/models/jobs/{job['jobId']}")
-      assert response.status == 200 and (await response.json())["job"]["phase"] == "queued"
+      assert response.status == 404 and (await response.json())["error"]["code"] == "unknown_job"
       response = await client.get("/v1/models/jobs/nope")
       assert response.status == 404 and (await response.json())["error"]["code"] == "unknown_job"
       response = await client.post("/v1/models/cancel", data=b"{nope", headers={"Content-Type": "application/json"})
-      assert response.status == 400
-      assert await response.json() == {"error": {"code": "invalid_request", "message": (await response.json())["error"]["message"],
-                                                 "retryable": False}}
+      assert response.status == 403
+      assert await response.json() == REFUSED
       rev = (await (await client.get("/v1/models")).json())["revision"]
       response = await client.post("/v1/models/cancel", json={"requestId": "g-2", "jobId": job["jobId"], "expectedRevision": rev})
-      assert response.status == 200 and (await response.json())["job"]["phase"] == "cancelled"
+      assert response.status == 403 and (await response.json()) == REFUSED
       response = await client.post("/v1/models/retry", json={"requestId": "g-3", "jobId": job["jobId"], "expectedRevision": 0})
-      assert response.status == 409 and (await response.json())["error"]["code"] == "models_changed"
-      rev = (await (await client.get("/v1/models")).json())["revision"]
+      assert response.status == 403 and (await response.json())["error"]["code"] == "link_read_only"
+      after = await (await client.get("/v1/models")).json()
+      rev = after["revision"]
       response = await client.post("/v1/models/unschedule", json={"requestId": "g-4", "expectedRevision": rev})
-      assert response.status == 409 and (await response.json())["error"]["code"] == "nothing_scheduled"
+      assert response.status == 403 and (await response.json())["error"]["code"] == "link_read_only"
+      # nothing moved on the device: no job, the same revision as before the first request
+      assert (after["job"], rev) == (None, doc["revision"])
   try:
     asyncio.run(check())
   finally:
@@ -80,7 +89,8 @@ def test_without_the_service_routes_are_absent_and_a_failing_service_is_503(tmp_
       assert response.status == 503 and (await response.json())["error"] == {
         "code": "models_unavailable", "message": (await response.json())["error"]["message"], "retryable": True}
       response = await client.post("/v1/models/unschedule", json={"requestId": "x", "expectedRevision": 0})
-      assert response.status == 503
+      # KOVA kova_kovaweb_1216_move: refused before the (broken) service is asked - it writes nothing either way
+      assert response.status == 403 and (await response.json()) == REFUSED
   try:
     asyncio.run(check())
   finally:
@@ -114,7 +124,8 @@ def test_wifi_reader_who_is_not_the_owner_cannot_write(tmp_path, monkeypatch):
         body = {"requestId": "w-1", "modelId": TEST_ID, "sha256": SHA, "expectedRevision": doc["revision"], "schedule": True}
         async with client.post("/v1/models/request", json=body) as response:
           assert response.status == 403
-          assert (await response.json())["error"]["code"] == "not_authorized"
+          # KOVA kova_kovaweb_1216_move: owner or not, the link writes no model (link_read_only)
+          assert (await response.json())["error"]["code"] == "link_read_only"
     finally:
       await runner.cleanup()
   try:
