@@ -32,6 +32,7 @@ from openpilot.kovapilot.tests.test_free_road_raise import set_model
 from openpilot.selfdrive.controls import plannerd
 import openpilot.kovapilot.addon.longitudinal_planner as lp  # kova_up10_1215 3부: the planner's KOVA blocks moved there
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalPlanSource
+from openpilot.selfdrive.controls.lib.longitudinal_planner import A_FORCE_DECEL_MIN  # kova_up10_1215 4부: comma #39574 followed
 from openpilot.selfdrive.controls.lib.longitudinal_planner import (A_CRUISE_MIN, A_SPEED_CAP_MIN, CRUISE_ACCEL_RESPONSE_TIME,
                                                                    J_CRUISE_BP, J_CRUISE_VALS, LongitudinalPlanner, get_cruise_accel)
 
@@ -274,11 +275,13 @@ def test_before_selfdrive_state_is_received_standard(level, monkeypatch):
 
 @pytest.mark.parametrize("level", LEVELS)
 def test_forced_deceleration_keeps_the_standard_limits(level, monkeypatch):
-  # controlsState.forceDecel (driver monitoring, soft disable): v_cruise 0 and A_CRUISE_MIN on every level, as before
+  # controlsState.forceDecel (driver monitoring, soft disable): v_cruise 0 and the same floor on every level (the personality
+  # limits do not apply). kova_up10_1215 4부: that floor is comma 1.0's A_FORCE_DECEL_MIN -1.2 m/s^2 (#39574, janpoo 12/16 09:20:35
+  # '5. a'); before it was A_CRUISE_MIN -0.5. KOVA: 강제 감속 하한 -0.5 → 순정 1.0 -1.2(5 A 답).
   kw = {"v0_kph": 60.0, "set_kph": 80.0, "personality": level, "seconds": 12.0, "force_decel": True}
   rows = drive(**kw)
   assert rows == drive(**kw, monkeypatch=monkeypatch)
-  assert min(r.a for r in rows) == pytest.approx(A_CRUISE_MIN, abs=1e-9)
+  assert min(r.a for r in rows) == pytest.approx(A_FORCE_DECEL_MIN, abs=1e-9)
 
 
 @pytest.mark.parametrize("level", LEVELS)
