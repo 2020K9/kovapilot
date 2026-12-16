@@ -195,6 +195,27 @@ const STAGE_TEXT = {
   failed: "준비 실패 — 지금 판 그대로", cancelled: "취소함 — 지금 판 그대로", swapped: "바꿔 넣음 — 확인 중",
   installed: "새 판으로 켜짐", rolledBack: "새 판이 안 켜져 직전 판으로 돌아감",
 };
+// the reason of a stage state (git_stage.REASONS - test_git_stage_guard_1216 keeps one line for each)
+const STAGE_REASON = {
+  busy: "다른 준비가 도는 중입니다",
+  invalidTarget: "가지나 커밋 요청이 틀렸습니다",
+  previousPending: "직전에 바꾼 판이 아직 확인 전입니다(잘 켜지면 다시 할 수 있습니다)",
+  noSpace: "저장 공간이 모자랍니다",
+  fetchFailed: "받지 못했습니다(연결)",
+  targetMissing: "그 커밋이 그 가지에 없습니다",
+  guardUnsupported: "이 판은 켜지지 않을 때 되돌리는 보호 코드가 없어 준비하지 않았습니다",
+  submoduleFetchFailed: "하위 저장소를 받지 못했습니다",
+  lfsFailed: "큰 파일(LFS)을 받지 못했습니다",
+  integrityFailed: "준비한 파일이 커밋과 달라 쓰지 않았습니다",
+  cancelled: "취소했습니다",
+  prepareFailed: "준비 중 오류가 났습니다",
+  interrupted: "준비가 중간에 끊겼습니다",
+  candidateMissing: "준비한 판이 없어졌습니다",
+  swapFailed: "바꿔 넣지 못했습니다",
+  buildFailed: "새 판이 빌드되지 않았습니다",
+  startTimeout: "새 판이 3분 안에 켜지지 않았습니다",
+  rollback: "되돌렸습니다",
+};
 
 function renderGit(doc) {
   kw.git = doc;
@@ -204,7 +225,9 @@ function renderGit(doc) {
   const box = $("kw-git-stage");
   let text = STAGE_TEXT[stage.phase] || stage.phase;
   if (stage.branch) text += " · " + stage.branch + " " + (stage.commit || "").slice(0, 12);
-  if (stage.reason) text += " · 까닭: " + stage.reason;
+  if (stage.reason) text += " · " + (STAGE_REASON[stage.reason] || stage.reason);
+  if (stage.detail) text += " (" + stage.detail + (stage.path ? " " + stage.path : "") + ")";
+  if (stage.checkedAt === "boot") text += " · 부팅 직전 검사에서 지금 판 그대로 둠";
   box.textContent = text;
   box.className = "kw-state " + (stage.phase === "failed" || stage.phase === "rolledBack" ? "error" :
     stage.phase === "ready" || stage.phase === "installed" ? "success" : "waiting");
