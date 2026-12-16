@@ -369,8 +369,11 @@ def manager_probe():
 
 
 def watch(repo, *, timeout=START_TIMEOUT, probe=None, clock=time.monotonic, sleep=time.sleep,
-          is_driving=driving, reboot=None, params=None) -> bool:
-  """True when openpilot came up (all started processes alive for HEALTHY_FOR s) within timeout."""
+          is_driving=driving, reboot=None, params=None, rollback_fn=None, on_installed=None) -> bool:
+  """True when openpilot came up (all started processes alive for HEALTHY_FOR s) within timeout.
+
+  KOVA kova_kovaweb_1216: rollback_fn / on_installed are git_stage.py's for a version kovaweb prepared outside the folder
+  (its way back is the previous folder); None keeps this file's in-place rollback."""
   deadline = clock() + timeout
   healthy_since = last_seen = None
   last = ["managerState"]
@@ -396,13 +399,15 @@ def watch(repo, *, timeout=START_TIMEOUT, probe=None, clock=time.monotonic, slee
       healthy_since = now
     if now - healthy_since >= HEALTHY_FOR:
       installed(repo)
+      if on_installed is not None:
+        on_installed(repo)
       return True
   # Not up: wait until it does not drive, then go back and start again.
   state = read_state(repo) or {}
   write_state(repo, {**{k: v for k, v in state.items() if k != "pid"}, "phase": "verifying", "detail": last})
   while is_driving():
     sleep(5)
-  if rollback(repo, "startTimeout", params=params):
+  if (rollback_fn or rollback)(repo, "startTimeout", params=params):
     state = read_state(repo) or {}
     write_state(repo, {**state, "detail": last})
     (reboot or (lambda: subprocess.run(["sudo", "reboot"], check=False)))()

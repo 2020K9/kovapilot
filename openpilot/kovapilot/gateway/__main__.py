@@ -181,6 +181,9 @@ def main() -> None:
     # device settings, any vehicle state: immediate or reserved for the next boot (kovaweb/settings.py, [전달 ①])
     from openpilot.kovapilot.gateway.kovaweb.settings import settings_part
     web_parts.append(settings_part(store, native=native_longitudinal, auto_update=auto_update))
+    # Git: a picked origin version prepared outside the running folder, for the next boot (kovaweb/git.py, git_stage.py, [전달 ③])
+    from openpilot.kovapilot.gateway.kovaweb.git import git_part
+    web_parts.append(git_part(BASEDIR))
     web_app = create_web_app(lan[0], web_sessions, parts=web_parts,
                              device=lambda: {"offroad": is_offroad(), "parked": telemetry.is_parked_and_disengaged()})
     advertise = None

@@ -29,6 +29,14 @@ function launch {
   # Remove orphaned git lock if it exists on boot
   [ -f "$DIR/.git/index.lock" ] && rm -f "$DIR/.git/index.lock"
 
+  # KOVA kova_kovaweb_1216: a version kovaweb prepared outside this folder (openpilot/kovapilot/gateway/git_stage.py) is put in
+  # place here, once, before anything runs from the folder; the KovaLink guard below then builds and watches it and goes back to
+  # the previous folder when it does not build or come up. KOVA: kovaweb 이 밖에 준비한 판을 여기서 한 번 바꿔 넣음.
+  if [ -f "$DIR/openpilot/kovapilot/gateway/git_stage.py" ] && python3 "$DIR/openpilot/kovapilot/gateway/git_stage.py" boot "$DIR"; then
+    echo "Version prepared by kovaweb put in place, starting it"
+    cd "$DIR" && unset AGNOS_VERSION && exec "$DIR/launch_chffrplus.sh"
+  fi
+
   local kova_link_dir kova_link_pin="" kova_link_pin_commit=""
   kova_link_dir="$(git -C "$DIR" rev-parse --absolute-git-dir 2>/dev/null)/kova_link"
   # kova_link_pin: KovaLink picked a commit that is not the head of its branch
