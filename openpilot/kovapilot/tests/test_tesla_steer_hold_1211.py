@@ -126,7 +126,10 @@ def test_fields_and_wiring():
   assert "Hold" not in lat
   desire = (OP / "selfdrive/controls/lib/desire_helper.py").read_text()
   assert "    self.prev_one_blinker = one_blinker and lateral_active\n" in desire
-  assert "          alc.end_with_steer_hold(self.lane_change_timer)\n" in desire
+  # kova_up10_1215 5부 C (janpoo 12/16 13:11:22 '2. C'): the steering pause cancel moved to the addon, the stock file calls it
+  dh_addon = (OP / "kovapilot/addon/desire_helper.py").read_text()
+  assert "        if self._kova_canceled(alc):" in desire
+  assert "      alc.end_with_steer_hold(self.lane_change_timer)\n" in dh_addon
 
 
 def test_hold_until_the_model_ends_then_steering_at_once():
