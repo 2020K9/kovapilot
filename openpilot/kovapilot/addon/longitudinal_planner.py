@@ -19,6 +19,8 @@ from openpilot.kovapilot.config.personality_weights import (cruise_accel_limits,
                                                             turn_cruise_accel_limits, turn_mpc_jerk_factor)
 from openpilot.kovapilot.longitudinal import lane_change_speed as lcs
 from openpilot.kovapilot.longitudinal.free_accel import FreeRoadRaise, hold_reasons
+# KOVA kova_drive10_1216 (janpoo 12/16 20:03:52): a little more acceleration at every gap level while a lead pulls away. KOVA: 앞차 멀어질 때 추종 가속
+from openpilot.kovapilot.longitudinal.follow_boost import FollowBoost
 # KOVA kova_leadgo_1207 (janpoo 12/07 21:03:20 D, 21:15:15 승인): the candidates apart for following the lead off (launch.constrain)
 # KOVA: 앞차 따라 출발에 모델 후보와 나머지 후보를 따로 넘김
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoInputs
@@ -107,6 +109,7 @@ class PlannerAddon:
     self.a_lane_change_raise = None
     self.lane_change_plan = None
     self.free_raise = FreeRoadRaise(dt)
+    self.follow_boost = FollowBoost(dt)  # KOVA kova_drive10_1216
     self.stopped_lead_brake = StoppedLeadBrake(dt)  # KOVA kova_stopaeb2_1206 E1
     self.stopped_lead_braking = False
     self.stopped_lead_release = BrakeRelease(dt)  # KOVA kova_e1side_1206: E1 released over 0.2 s
@@ -312,6 +315,16 @@ class PlannerAddon:
                                           v_cruise=v_cruise, personality=personality, nav_known=nav_known)
     if a_e2e_raised != output_a_target_e2e:
       candidates[2] = (a_e2e_raised, LongitudinalPlanSource.e2e, output_should_stop_e2e)
+    # KOVA kova_drive10_1216 (janpoo 12/16 20:03:52 '1 2 3 4 단계 모두 좀 추종 가속을 조금 올릴 필요'): while a radar lead pulls away
+    # beyond the gap level's distance, the model candidate gets the gap level's bias and share (kovapilot/longitudinal/follow_boost.py);
+    # the lead MPC and the cruise candidate stay in the minimum, the same holds as the free road raise (caps, curve, lane change).
+    # KOVA: 앞차가 간격 밖에서 멀어질 때만 모델 후보에 칸별 덧붙임(앞차 MPC·크루즈는 최소값에 그대로).
+    a_e2e_now = candidates[2][0]
+    a_e2e_follow = self.follow_boost.update(enabled=caps_enabled and not self.kova_stock_plan, lead=sm['radarState'].leadOne, v_ego=v_ego,
+                                            a_e2e=a_e2e_now, should_stop_e2e=output_should_stop_e2e, held=capped,
+                                            personality=personality)
+    if a_e2e_follow != a_e2e_now:
+      candidates[2] = (a_e2e_follow, LongitudinalPlanSource.e2e, output_should_stop_e2e)
 
   def _kova_late_candidates(self, sm, candidates, v_ego, personality, reset_state, a_prev, stopped_lead_brake):
     # KOVA kova_teslalongimpl_1210: no early approach with the stock planner only. KOVA: 순정 계획기만이면 먼 앞차 일찍 줄임 0
