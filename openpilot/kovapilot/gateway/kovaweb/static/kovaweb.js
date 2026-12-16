@@ -338,7 +338,57 @@ function stageDetail(stage) {
   return STAGE_DETAIL[stage.detail] || stage.detail;
 }
 
-async function loadGit(refresh) { renderGit(await api("/api/git" + (refresh ? "?branches=1" : ""))); }
+async function loadGit(refresh) {
+  const doc = await api("/api/git" + (refresh ? "?branches=1" : ""));
+  renderGit(doc);
+  watchGit(doc);
+}
+
+// KOVA kovaweb_1216 Git 통합(부모 12/16, 비서실장님 '웹은 비동기 구분 유지'): 준비와 받은 취소는 뒤에서 이어짐(git_stage 자식
+// 프로세스) — 취소 답은 cancelRequested 로 '멈추는 중'을 말하고, 끝(cancelled·ready·failed)은 다시 읽어야 보임. 상태가
+// preparing 이면 GIT_POLL.everyMs 마다 최대 GIT_POLL.limitMs 다시 읽음(가지 목록 안 받음) — 다른 상태·오류·다른 탭·로그아웃이면 멈춤,
+// 페이지에 돌아오면(visibilitychange·focus) 바로 읽음. KOVA: 준비 중이면 3초마다 최대 30분 다시 읽음.
+const GIT_POLL = { everyMs: 3000, limitMs: 1800000 };
+const gitWatch = { timer: null, until: 0, reading: false };
+
+function stopGitWatch() {
+  if (gitWatch.timer !== null) clearTimeout(gitWatch.timer);
+  gitWatch.timer = null;
+}
+
+function gitPreparing(doc) {
+  return Boolean(doc && doc.stage && doc.stage.phase === "preparing");
+}
+
+function watchGit(doc) {
+  stopGitWatch();
+  if (!gitPreparing(doc)) return;
+  gitWatch.until = Date.now() + GIT_POLL.limitMs;
+  gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
+}
+
+async function gitTick() {
+  gitWatch.timer = null;
+  if (kw.tab !== "git" || !kw.session || !kw.session.loggedIn || Date.now() >= gitWatch.until) return;
+  let doc;
+  try {
+    doc = await api("/api/git");
+  } catch (e) {
+    if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error");
+    return;
+  }
+  if (kw.tab !== "git") return;
+  renderGit(doc);
+  if (gitPreparing(doc) && Date.now() < gitWatch.until) gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
+}
+
+async function gitBack() {
+  if (document.visibilityState !== "visible" || kw.tab !== "git" || !kw.session || !kw.session.loggedIn || gitWatch.reading) return;
+  gitWatch.reading = true;
+  try { await loadGit(false); }
+  catch (e) { if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error"); }
+  finally { gitWatch.reading = false; }
+}
 
 async function gitPrepare() {
   const branch = $("kw-git-branch").value;
@@ -346,7 +396,9 @@ async function gitPrepare() {
   if (!branch) { message("가지를 골라 주세요.", "warning"); return; }
   if (commit !== null && !/^[0-9a-f]{40}$/.test(commit)) { message("커밋은 40자리 소문자 16진수입니다.", "warning"); return; }
   try {
-    renderGit(await api("/api/git/prepare", { branch: branch, commit: commit }));
+    const doc = await api("/api/git/prepare", { branch: branch, commit: commit });
+    renderGit(doc);
+    watchGit(doc);
     message("준비를 시작했습니다. 지금 판은 그대로 돌고, 끝나면 다음 재부팅 때 바뀝니다.", "success");
   } catch (e) { message(e.message, "error"); }
 }
@@ -357,6 +409,7 @@ async function gitCancel() {
   try {
     const doc = await api("/api/git/cancel", {});
     renderGit(doc);
+    watchGit(doc);
     const answer = doc.cancel || {};
     if (answer.cancelDeferred) message(CANCEL_DEFERRED[answer.cancelDeferred] || answer.cancelDeferred, "warning");
     else if (answer.cancelRequested) message("취소를 받았습니다 — 준비를 멈추는 중이며, 이 판은 다음 부팅에 들어가지 않습니다.", "success");
@@ -576,6 +629,7 @@ async function logout() {
 async function openTab(tab) {
   kw.tab = tab;
   stopVpnWatch();
+  stopGitWatch();
   for (const button of document.querySelectorAll("nav.kw-nav button")) {
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current");
   }
@@ -603,6 +657,7 @@ async function refreshSession() {
   for (const button of document.querySelectorAll("nav.kw-nav button")) show(button, parts.has(button.dataset.tab));
   if (!loggedIn) {
     stopVpnWatch();
+    stopGitWatch();
     for (const section of document.querySelectorAll("section[data-part]")) show(section, false);
     show($("kw-pair-start"), parts.has("owner"));
     return;
@@ -630,5 +685,7 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const button of document.querySelectorAll("nav.kw-nav button")) button.addEventListener("click", () => openTab(button.dataset.tab));
   document.addEventListener("visibilitychange", networkBack);
   window.addEventListener("focus", networkBack);
+  document.addEventListener("visibilitychange", gitBack);
+  window.addEventListener("focus", gitBack);
   refreshSession().catch((e) => message(e.message, "error"));
 });

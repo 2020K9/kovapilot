@@ -5,7 +5,9 @@ KOVA: 웹 취소 답 그대로 — 받음·못 받음·취소함 셋을 화면�
 """
 import asyncio
 import ipaddress
+import re
 import subprocess
+from pathlib import Path
 
 import pytest
 from aiohttp import ClientSession, TCPConnector, web
@@ -55,3 +57,24 @@ def test_the_cancel_answer_reaches_the_page(tmp_path, monkeypatch, reply, expect
   assert calls == [stage]
   assert doc["cancel"] == expected
   assert doc["stage"] == {"phase": "none"} and "current" in doc  # the stage is read again, the answer rides beside it
+
+
+def test_the_page_reads_a_preparing_stage_again_until_it_ends():
+  """A taken cancel (cancelRequested) and a started preparation end later, in git_stage's own process: the page keeps the two
+  apart - 'stopping' now, the end (cancelled/ready/failed) only from a later read - and reads the stage again while it is
+  preparing (3 s, at most 30 minutes, no branch listing), off this tab or logged out it stops, back on the page it reads at once."""
+  js = (Path(git_stage.__file__).parent / "kovaweb" / "static" / "kovaweb.js").read_text(encoding="utf-8")
+  assert re.search(r"const GIT_POLL = \{ everyMs: 3000, limitMs: 1800000 \};", js)
+  for name in ("loadGit(refresh)", "gitPrepare()", "gitCancel()"):  # every read and every answer starts the watch
+    body = re.search(rf"async function {re.escape(name)} \{{(.*?)\n\}}", js, re.S).group(1)
+    assert "watchGit(doc)" in body, name
+  tick = re.search(r"async function gitTick\(\) \{(.*?)\n\}", js, re.S).group(1)
+  assert 'kw.tab !== "git"' in tick and "kw.session.loggedIn" in tick and 'api("/api/git")' in tick and "gitPreparing(doc)" in tick
+  assert 'doc.stage.phase === "preparing"' in re.search(r"function gitPreparing\(doc\) \{(.*?)\n\}", js, re.S).group(1)
+  for name in ("openTab(tab)", "refreshSession()"):
+    assert "stopGitWatch()" in re.search(rf"async function {re.escape(name)} \{{(.*?)\n\}}", js, re.S).group(1), name
+  assert 'document.addEventListener("visibilitychange", gitBack)' in js and 'window.addEventListener("focus", gitBack)' in js
+  # the taken cancel says 'stopping', never that it is cancelled already
+  cancel = re.search(r"async function gitCancel\(\) \{(.*?)\n\}", js, re.S).group(1)
+  taken = re.search(r"else if \(answer\.cancelRequested\) message\(\"([^\"]*)\"", cancel).group(1)
+  assert "멈추는 중" in taken and "취소했습니다" not in taken
