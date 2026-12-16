@@ -365,3 +365,35 @@ def test_a_token_that_cannot_be_saved_is_not_given(tmp_path, monkeypatch, fail):
     assert status in (503, 410) and "token" not in (data or {}), (status, data)
     assert world.access.reader_secrets == ()
   _run(world, scenario)
+
+
+def test_a_recovery_failing_at_the_read_tokens_leaves_the_old_one_dead(tmp_path, monkeypatch):
+  """A3 with A1: the read-token record cannot be emptied (OSError) - the recovery answers 503, the record still holds the old
+  entry, yet the old token never passes again (VPN, Wi-Fi, the device snapshot); a recovery again then works."""
+  world = World(tmp_path, monkeypatch)
+  real_clear, failing = world.access.readers.clear, [True]
+
+  def clear():
+    if failing[0]:
+      raise OSError("the disk refused")
+    real_clear()
+  monkeypatch.setattr(world.access.readers, "clear", clear)
+
+  async def scenario(c):
+    cookie = await c.login()
+    token = (await c.kovalink_confirm((await c.app_code(cookie))["code"]))[1]["token"]
+    assert (await c.read(c.vpn, "/v1/health", token))[0] == 200
+    world.clock.now += 5
+    await c.web("/api/pair/start", {})
+    status, _, fresh = await c.web("/api/pair/confirm", {"code": SCREEN_CODE, "mode": "recover"})
+    assert status == 503 and fresh is None
+    for _ in range(3):
+      assert (await c.read(c.vpn, "/v1/health", token))[0] == 401
+      assert (await c.read(c.wifi, "/v1/health", token))[0] == 401
+      assert (await c.device_snapshot(token))[0] == 403
+    assert len(json.loads((world.identity / READER_FILE).read_text())["owners"]) == 1
+    failing[0] = False
+    fresh = await c.login("recover")
+    assert fresh and (await c.read(c.vpn, "/v1/health", token))[0] == 401
+  _run(world, scenario)
+  assert world.access.reader_secrets == () and json.loads((world.identity / READER_FILE).read_text())["owners"] == {}
