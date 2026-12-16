@@ -134,6 +134,9 @@ MAIN_PRESS_WINDOW_NS = 1_000_000_000
 TESLA_DRIVING_END_EVENTS = frozenset((EventName.doorOpenDriving, EventName.seatbeltUnlatchedDriving))
 TESLA_GEAR_END_GEARS = (GearShifter.neutral, GearShifter.park)
 TESLA_GEAR_END_SPEED = 2.5  # m/s
+# KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): a boot whose reserved settings were not applied (selfdrived adds it every step) - nothing
+# here turns steering on. KOVA kova_kovaweb_1216_fix3b: 설정 반영 실패 부팅 — 여기서 조향을 켜는 길 모두 거절
+SETTINGS_NOT_APPLIED = EventName.kovaSettingsNotApplied
 
 
 def steering_requested(ss, kss=None) -> bool:
@@ -210,6 +213,8 @@ class AlwaysLateralRuntime:
     # KOVA kova_teslaaolimpl_1210: the Tesla HW4.5 ends (_tesla_step). KOVA: 테슬라 HW4.5 끝
     self.tesla = self.available and tesla_always_on_lateral(CP)
     self.pedal_gesture = PedalGesture()
+    # KOVA kova_kovaweb_1216_fix3b (D9 A): an LFA press refused in this step for SETTINGS_NOT_APPLIED (selfdrived shows the entry block)
+    self.refused_press = False
 
   @property
   def engaged(self) -> bool:
@@ -275,6 +280,7 @@ class AlwaysLateralRuntime:
 
   def update(self, CS, sm, events, enabled: bool) -> None:
     """Call once per selfdrived step after the state machine; adds the alert events."""
+    self.refused_press = False  # KOVA kova_kovaweb_1216_fix3b
     if not self.available:
       return
 
@@ -317,11 +323,18 @@ class AlwaysLateralRuntime:
     # steering now: always-on lateral, or engaged cruise unless the driver turned the steering off
     steering = self.engaged or (enabled and not self.driver_off)
     toggle_off = lfa_pressed and steering
+    # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): a boot whose reserved settings were not applied refuses the cruise engagement too
+    # (it is an entry block, so openpilot cannot engage either); the LFA button and the MAIN are refused by its entry block below, and an
+    # LFA press then shows that block like SET (refused_press). KOVA kova_kovaweb_1216_fix3b: 설정 반영 실패 부팅 = 크루즈 연동도 거절 ·
+    # LFA·MAIN 은 진입 막힘으로 거절, LFA 누름은 SET 처럼 거절 알림
+    settings_refused = SETTINGS_NOT_APPLIED in events.names
     # KOVA kova_lfabtn_1208: the cruise engagement arms it only with cruise_arms (the LFA button always)
-    request = (cruise_engaged and self.cruise_arms) or (lfa_pressed and not steering and not has_event_type(events, ET.NO_ENTRY))
+    request = (cruise_engaged and self.cruise_arms and not settings_refused) or \
+      (lfa_pressed and not steering and not has_event_type(events, ET.NO_ENTRY))
     # KOVA kova_canmain_1209: the CAN MAIN on asks like the LFA button; the MAIN off turns it off like the LFA button (not driver_off)
     # KOVA kova_canmain_1209: CAN MAIN 켜짐 = LFA 처럼 켬 요청, MAIN 꺼짐 = LFA 처럼 끔(driver_off 아님)
     request = request or (main_request and not steering and not has_event_type(events, ET.NO_ENTRY))
+    self.refused_press = settings_refused and lfa_pressed and not steering
 
     was_engaged = self.engaged
     self.state = next_lateral_state(self.state, LateralInputs(

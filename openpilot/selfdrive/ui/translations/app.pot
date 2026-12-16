@@ -822,6 +822,10 @@ msgid "Yielding Steering"
 msgstr ""
 
 #: openpilot/selfdrive/ui/onroad/alert_renderer.py
+msgid "Settings Not Applied: Reboot"
+msgstr ""
+
+#: openpilot/selfdrive/ui/onroad/alert_renderer.py
 msgid "TAKE CONTROL IMMEDIATELY"
 msgstr ""
 

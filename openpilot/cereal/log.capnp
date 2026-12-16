@@ -148,6 +148,9 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     # KOVA kova_teslasoftovimpl_1211 (janpoo 12/11 18:44:20 '3.A'): openpilot steering paused for the driver more than 3 s (Tesla HW4.5, carState.kovaSteerPause,
     # kovapilot/bridges/steer_yield.py). KOVA: 핸들 양보 중 알림(쉼 3초 넘음).
     kovaSteerYield @115;
+    # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A, 12/17 00:48:25 '추천대로해'): the values reserved for this boot were not applied as one
+    # bundle (kovapilot/engagement/settings_not_applied.py): no driving assistance this boot. KOVA: 설정 반영 실패 부팅 — 주행 보조 켜기 거절.
+    kovaSettingsNotApplied @117;
 
     lowBatteryDEPRECATED @40;
     soundsUnavailableDEPRECATED @47;

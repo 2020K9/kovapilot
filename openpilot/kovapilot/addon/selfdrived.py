@@ -27,6 +27,7 @@ from openpilot.kovapilot.bridges.steer_yield import steer_yield_alert, steer_yie
 from openpilot.kovapilot.config.longitudinal_personality import (CruiseGapLevels, clamp_personality, get_longitudinal_personality,
                                                               normalize_longitudinal_personality)
 from openpilot.kovapilot.config.parked_setting import stopped_in_park
+from openpilot.kovapilot.engagement.settings_not_applied import boot_settings_not_applied  # KOVA kova_kovaweb_1216_fix3b (D9 A)
 from openpilot.kovapilot.engagement.park_cancel_hold import (DASHCAM_MODE_PARAM, ParkCancelHold, ParkCancelHoldInputs,
                                                              dashcam_mode_after_hold)
 from openpilot.selfdrive.controls.lib.latcontrol_angle import angle_held_at_limit, get_angle_hold_limit, steer_saturated_alert
@@ -97,6 +98,9 @@ class SelfdriveDAddon:
   steer_yield_frames = 0
   # KOVA kova_up10_1215 7부 (#39566): the raw LongitudinalPersonality param params_thread saw last (also set in __init__)
   _personality_param = None
+  # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): this boot's reserved settings were not applied - driving assistance refused (read once
+  # in _kova_init). KOVA: 설정 반영 실패 부팅(시작 때 한 번 읽음)
+  settings_not_applied = False
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -113,6 +117,10 @@ class SelfdriveDAddon:
     self.dashcam_mode = self.params.get_bool(DASHCAM_MODE_PARAM)
     self.dashcam_mode_saved = False
     self.dashcam_hold = None if REPLAY or SIMULATION else ParkCancelHold()
+    # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A, 12/17 00:48:25 '추천대로해'): read once at the start (selfdrived starts after
+    # manager_init's boot apply): a boot whose reserved settings were not applied refuses driving assistance - kovaSettingsNotApplied every
+    # step (_kova_before_state); no apply journal (replay, tests, a PC, a finished apply): False (engagement/settings_not_applied.py)
+    self.settings_not_applied = boot_settings_not_applied(self.params)
 
   def _kova_dm_disabled(self) -> bool:
     dm_disabled = monitoring_is_disabled(self.sm)
@@ -305,6 +313,9 @@ class SelfdriveDAddon:
 
   def _kova_before_state(self, CS) -> tuple[bool, bool]:
     """After update_events, before the state machine: the automatic engagement and getting ready (step)."""
+    # KOVA kova_kovaweb_1216_fix3b (D9 A): first, so the automatic engagement and the state machine see the entry block
+    if self.settings_not_applied:
+      self.events.add(EventName.kovaSettingsNotApplied)
     if self.auto_engage is not None:
       # set by params_thread; pedal resume does not start on an accelerator press when it disengages
       self.auto_engage.disengage_on_accelerator = getattr(self, "disengage_on_accelerator", False)
@@ -321,12 +332,21 @@ class SelfdriveDAddon:
     was_enabled = self.enabled
     return driver_enable, was_enabled
 
+  def _kova_settings_refused_press(self) -> None:
+    """KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): an LFA press refused in a boot whose reserved settings were not applied shows the
+    entry block like a SET press (the state machine adds the entry block alerts only for an enable). Only in a step the state machine ran
+    (its alert types are new each step). KOVA: 설정 반영 실패 부팅의 LFA 누름도 SET 처럼 거절 알림(소리 한 번)."""
+    if (getattr(self.always_lateral, "refused_press", False) and not self.CP.passive and self.initialized and
+        ET.NO_ENTRY not in self.state_machine.current_alert_types):
+      self.state_machine.current_alert_types.append(ET.NO_ENTRY)
+
   def _kova_after_state(self, CS, driver_enable: bool, was_enabled: bool) -> tuple[bool, bool]:
     """After the state machine, before the alerts: the engagement time, always-on lateral and the quiet sounds (step)."""
     if self.enabled and not was_enabled:
       self.engaged_mono = self.car_state_mono  # PANDA_DISALLOWED_STEPS: pandaStates after this one count
     if self.always_lateral is not None:
       self.always_lateral.update(CS, self.sm, self.events, self.enabled)
+      self._kova_settings_refused_press()  # KOVA kova_kovaweb_1216_fix3b (D9 A)
     # KOVA: with the automatic engagement on, the brake ending cruise plays no sound
     quiet_brake = self.auto_engage is not None and self.auto_engage.quiet_brake_disengage(
       CS, self.events, was_enabled=was_enabled, enabled=self.enabled)

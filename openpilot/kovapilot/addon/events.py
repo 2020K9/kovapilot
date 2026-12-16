@@ -148,4 +148,18 @@ def kova_events() -> dict:
     EventName.kovaSteerYield: {
       ET.PERMANENT: NormalPermanentAlert("Yielding Steering", duration=.1, priority=Priority.LOWEST),
     },
+
+    # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A 글 1582710210638778463, 12/17 00:48:25 글 1582786486133195004 '추천대로해'): the values
+    # kovaweb reserved for this boot were not applied as one bundle (KovaParamsStore.apply_problem() with the apply journal left, read once
+    # at the selfdrived start: kovapilot/engagement/settings_not_applied.py). The whole boot is an entry block: SET, the automatic cruise,
+    # the LFA button and the MAIN do not turn driving assistance on (manual driving as usual), and the small silent "Settings Not Applied:
+    # Reboot" stays above the low informational alerts (LOW: over the start-up, getting ready and yielding texts; the door, belt and every
+    # take control alert stay on top). A try to engage shows the entry block with its sound once (an LFA press too: selfdrived addon
+    # _kova_settings_refused_press). The UI shows it translated (onroad/alert_renderer.py TRANSLATED_ALERT_EVENTS).
+    # KOVA: 설정 반영 실패 부팅 = 그 부팅 내내 진입 막힘(SET·자동 크루즈·LFA·MAIN 거절, 수동 운전 그대로) + 작은 글(소리 0, LOW 순위) ·
+    # 켜려 하면 거절 알림(소리 한 번).
+    EventName.kovaSettingsNotApplied: {
+      ET.PERMANENT: NormalPermanentAlert("Settings Not Applied: Reboot", priority=Priority.LOW),
+      ET.NO_ENTRY: NoEntryAlert("Settings Not Applied: Reboot"),
+    },
   }

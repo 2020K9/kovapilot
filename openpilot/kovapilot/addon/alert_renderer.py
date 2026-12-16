@@ -17,6 +17,9 @@ TRANSLATED_ALERT_EVENTS = {
   "seatbeltUnlatchedDriving": (tr_noop("Seatbelt Unlatched"), tr_noop("Fasten Your Seatbelt")),
   # KOVA kova_teslasoftovimpl_1211 (janpoo 12/11 18:44:20 '3.A'): openpilot steering paused for the driver more than 3 s (Tesla HW4.5)
   "kovaSteerYield": (tr_noop("Yielding Steering"),),
+  # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): a boot whose reserved settings were not applied, the small text and the entry block
+  # ("openpilot Unavailable" / "Settings Not Applied: Reboot")
+  "kovaSettingsNotApplied": (tr_noop("Settings Not Applied: Reboot"),),
 }
 
 
