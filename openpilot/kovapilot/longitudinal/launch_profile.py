@@ -42,6 +42,10 @@ acceleration under 0.1 m/s^2) while the lead ahead drives off (log 000007ed 19:4
   in one frame, another observed lead (a car comes in), the launch state ending (not allowed) or standing again after moving.
   Losing the lead after it left (20 m away, off to the side) does not end it.
 - once per stop each, also over a reset (a short brake press); a stop is over once the car moves at MOVED_SPEED.
+- the alert only (kova_drive10_1216, janpoo 2026-12-16 21:35:54 '2. A'): LeadGoState.departed also comes from its own evidence -
+  lead_go.alert_lead (the lead seen up to LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M aside) leaving LEAD_GO_DEPARTURE_M at
+  LEAD_GO_ALERT_DEPARTURE_MPS or more, over a new track number at or beyond the last one (lead_restart.py). Following the lead off,
+  its ends and the launch take the evidence above only, so the target and the stop are as before.
 Without `lead_go` (None) constrain is as it was.
 
 Standing release confirm (kova_standrelease_1208, janpoo 2026-12-08 10:43:14 decision 1 A, 11:17:09 approved): standing and
@@ -86,6 +90,7 @@ from opendbc.car.interfaces import ACCEL_MAX
 
 from openpilot.cereal import log
 from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS, LeadDeparture, LeadObservation
+from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_DEPARTURE_MPS  # KOVA kova_drive10_1216: 알림만의 출발 속도
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop as should_stop_at
 
 RELEASE_SPEED_BP = (20.0 / 3.6, 40.0 / 3.6)  # m/s: the acceleration cap opens to ACCEL_MAX between these, done above
@@ -173,6 +178,8 @@ class LeadGoInputs(NamedTuple):
   others_accel: float          # the lowest other candidate: lead MPC, cruise, speed caps, approach, E1, E1 release
   others_should_stop: bool     # any of them stops
   model_end_speed: float = float('nan')  # modelV2.velocity.x[-1], m/s 10 s ahead (launch_runtime fills it; nan: unusable)
+  # KOVA kova_drive10_1216: the lead seen for the 'lead departed' alert only (launch_runtime fills it; None: no alert evidence of its own)
+  alert_lead: LeadObservation | None = None
 
 
 def turn_accel_limit(lat_accel: float) -> float:
@@ -194,6 +201,8 @@ class LaunchProfile:
     self.departure = LeadDeparture()
     # kova_leadgo_1207: the lead leaving while the model says stop, and the marks that keep each alert to once per stop
     self.lead_go_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_DEPARTURE_MPS)
+    # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert's own evidence (slower, wider, further, over a renumbered lead)
+    self.lead_go_alert_departure = LeadDeparture(LEAD_GO_DEPARTURE_M, LEAD_GO_ALERT_DEPARTURE_MPS, follow_farther=True)
     self.lead_go_alerted = self.lead_go_went = False
     self.reset()
 
@@ -238,6 +247,7 @@ class LaunchProfile:
     self.lead_go_alert = False
     self.lead_go_path_since: int | None = None
     self.lead_go_departure.reset()
+    self.lead_go_alert_departure.reset()  # KOVA kova_drive10_1216
     self.lead_go_state = LeadGoState.none
     self.lead_go_model_used: bool | None = None  # None: the planner's own target; else from the candidates apart, the model lowest
 
@@ -403,8 +413,10 @@ class LaunchProfile:
       # standing anew (constrain stops the state below): what came before does not count
       self._lead_go_end()
       self.lead_go_departure.reset()
+      self.lead_go_alert_departure.reset()  # KOVA kova_drive10_1216
     if standing:
       self.lead_go_departure.observe(lead, standing)
+      self.lead_go_alert_departure.observe(inputs.alert_lead, standing)  # KOVA kova_drive10_1216: 알림만의 관찰
     end_speed = inputs.model_end_speed
     path_goes_now = isfinite(end_speed) and end_speed > LEAD_GO_MODEL_SPEED
     if not path_goes_now:
@@ -415,12 +427,13 @@ class LaunchProfile:
     if ((self.lead_go_following or self.lead_go_blend_since is not None) and
         (not path_goes_now or (lead is not None and lead.track_id != self.lead_go_track))):
       self._lead_go_end()  # (3) the model path stops again or another car came in: the model as it is, at once
-    if (not self.lead_go_following and self.lead_go_blend_since is None and standing and self.lead_go_departure.confirmed and
-        inputs.model_should_stop):
-      if path_goes and not self.lead_go_went:
+    if not self.lead_go_following and self.lead_go_blend_since is None and standing and inputs.model_should_stop:
+      if path_goes and not self.lead_go_went and self.lead_go_departure.confirmed:
         self.lead_go_following, self.lead_go_went, self.lead_go_alert = True, True, False
         self.lead_go_track = self.lead_go_departure.track.track_id
-      elif not path_goes and not self.lead_go_alerted:
+      # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): the alert only also from its own evidence (never a departure)
+      # KOVA: 알림만은 옛 증거 또는 알림 증거(0.5 m/s·옆 1.8 m·30 m·이어 봄)로 — 따라 출발은 위 옛 증거만
+      elif not path_goes and not self.lead_go_alerted and (self.lead_go_departure.confirmed or self.lead_go_alert_departure.confirmed):
         self.lead_go_alerted = self.lead_go_alert = True
     if self.lead_go_following and v_ego >= LEAD_GO_END_SPEED:
       # (2) the model candidate comes back over LEAD_GO_BLEND_NS from what we gave in the frame before

@@ -4,6 +4,7 @@ from openpilot.kovapilot.config.parked_setting import fresh_message
 from openpilot.kovapilot.config.personality_weights import LAUNCH_PROFILE, personality_value
 from openpilot.kovapilot.longitudinal.launch_profile import LaunchProfile, LeadGoInputs, turn_entered
 from openpilot.kovapilot.longitudinal.lead_restart import LeadObservation
+from openpilot.kovapilot.longitudinal.lead_restart import LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M  # KOVA kova_drive10_1216
 from openpilot.selfdrive.modeld.constants import ModelConstants
 
 
@@ -76,7 +77,9 @@ class LaunchRuntime:
       self.profile.set_reaction(reaction)
 
   @staticmethod
-  def _observation(sm, now_ns: int) -> LeadObservation | None:
+  def _observation(sm, now_ns: int, max_distance_m: float = 20.0, max_lateral_m: float = 1.0) -> LeadObservation | None:
+    # KOVA kova_drive10_1216: the distance and side limits as arguments (the launch and following: 20 m, 1.0 m as before; the alert
+    # only: LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M). KOVA: 출발·따라 출발 20 m·1.0 m 그대로, 알림만 30 m·1.8 m.
     if not fresh_message(sm, now_ns, "radarState"):
       return None
     radar = sm["radarState"]
@@ -85,7 +88,7 @@ class LaunchRuntime:
     lead = radar.leadOne
     if (not lead.present or not lead.radar or lead.radarTrackId < 0 or
         not all(isfinite(value) for value in (lead.dRel, lead.yRel, lead.vLead, lead.modelProb)) or
-        not 0.0 < lead.dRel <= 20.0 or abs(lead.yRel) > 1.0 or lead.modelProb < 0.5):
+        not 0.0 < lead.dRel <= max_distance_m or abs(lead.yRel) > max_lateral_m or lead.modelProb < 0.5):
       return None
     return LeadObservation(lead.radarTrackId, lead.dRel, lead.vLead, sm.logMonoTime["radarState"])
 
@@ -110,7 +113,9 @@ class LaunchRuntime:
     standing = state.standstill and abs(state.vEgo) < 0.1
     curvature = turn_curvature(sm) if allowed else 0.0
     if lead_go is not None:
-      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm))
+      # KOVA kova_drive10_1216 (janpoo 12/16 21:35:54 '2. A'): + the lead seen for the 'lead departed' alert only
+      alert_lead = self._observation(sm, now_ns, LEAD_GO_ALERT_MAX_DISTANCE_M, LEAD_GO_ALERT_MAX_LATERAL_M) if allowed else None
+      lead_go = lead_go._replace(model_end_speed=model_end_speed(sm), alert_lead=alert_lead)
     return self.profile.constrain(
       self._observation(sm, now_ns) if allowed else None, allowed=allowed, standing=standing, v_ego=state.vEgo,
       should_stop=should_stop, target_accel=target_accel, previous_accel=previous_accel, now_ns=now_ns, dt=dt,
