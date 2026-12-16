@@ -118,7 +118,9 @@ class AutoUpdate:
     item["stagedUpdate"] = self.staged()
     return item
 
-  def save(self, value: int, expected_value: int | None = None, *, authorized=True) -> None:
+  def save(self, value: int, expected_value: int | None = None, *, authorized=True, drop_staged=True) -> None:
+    """KOVA kova_kovaweb_1216_fix1: drop_staged False leaves the downloaded update to drop_staged() (kovaweb drops it once the
+    revision is written, so a refused or failed save never drops it)."""
     if not authorized:
       raise KovaParamsApplyPolicyError("automatic updates are changed by the registered phone")
     if type(value) is not int or value not in (0, 1) or (expected_value is not None and
@@ -127,5 +129,9 @@ class AutoUpdate:
     if expected_value is not None and int(self.enabled()) != expected_value:
       raise KovaParamsRevisionConflict("automatic update preference changed")
     self.params.put_bool(PARAM, value == 0, block=True)
-    if value == 0:
-      drop_staged_update(self.params, self.root)
+    if value == 0 and drop_staged:
+      self.drop_staged()
+
+  def drop_staged(self) -> None:
+    """The downloaded overlay update goes (automatic updates turned off): its ready file, UpdateAvailable, UpdaterFetchAvailable."""
+    drop_staged_update(self.params, self.root)

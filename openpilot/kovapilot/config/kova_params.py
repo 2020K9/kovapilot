@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from copy import deepcopy
 import json
 import math
@@ -707,6 +708,30 @@ class KovaParamsStore:
   def touch(self, expected_revision: int) -> dict[str, Any]:
     """The next revision with nothing else changed (a setting kept elsewhere was saved: open pages read again)."""
     return self._write(expected_revision, lambda state, pending: None)
+
+  def save_elsewhere(self, expected_revision: int, apply, undo, after=None) -> dict[str, Any]:
+    """KOVA kova_kovaweb_1216_fix1 (고침 3): a setting kept outside KovaParams (a stock Params key), saved as one step under the
+    store lock - the revision is checked first (a request with an older revision changes nothing, also outside), then apply()
+    (the outside change, one that undo() can put back), then the next revision (+1, once). When apply or the revision write
+    fails, undo() puts the outside value back and the revision stays. after() (what cannot be put back, such as dropping a
+    downloaded update) runs only once the revision is written; its errors are not raised.
+    KOVA: revision 확인 → 곡일 → revision 올림을 잠금 하나 안에서 — 진 요청은 곡일 0, 실패면 되돌림."""
+    with self._lock:
+      started = []
+
+      def change(state, pending):
+        started.append(True)
+        apply()
+      try:
+        result = self._write(expected_revision, change)
+      except BaseException:
+        if started:
+          undo()
+        raise
+      if after is not None:
+        with contextlib.suppress(Exception):
+          after()
+      return result
 
   def update(self, key: str, value: Any, expected_revision: int, *, is_offroad: bool, is_parked: bool = False,
              allowed_risks: frozenset[str] | None = None) -> dict[str, Any]:

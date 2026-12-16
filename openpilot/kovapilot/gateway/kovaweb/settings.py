@@ -79,10 +79,21 @@ class WebSettings:
     if key == AUTO_UPDATE_KEY:
       if self.auto_update is None:
         raise KovaParamsReadOnlyError("automatic updates are unavailable here")
-      if self.store.web_state()["revision"] != expected_revision:
-        raise KovaParamsRevisionConflict("settings changed")
-      self.auto_update.save(value, None, authorized=True)
-      self.store.touch(expected_revision)
+      if type(value) is not int or value not in (0, 1):
+        raise KovaParamsValidationError("expected integer values 0 or 1")
+      # KOVA kova_kovaweb_1216_fix1 (고침 3): the revision check, DisableUpdates and the next revision as one step under the
+      # store lock (a request with an older revision changes nothing); the downloaded update is dropped only after the revision
+      # is written (when it fails, DisableUpdates goes back and nothing is dropped)
+      auto_update, before = self.auto_update, []
+
+      def apply():
+        before.append(int(auto_update.enabled()))
+        auto_update.save(value, None, authorized=True, drop_staged=False)
+
+      def undo():
+        if before and int(auto_update.enabled()) != before[0]:
+          auto_update.save(before[0], None, authorized=True, drop_staged=False)
+      self.store.save_elsewhere(expected_revision, apply, undo, auto_update.drop_staged if value == 0 else None)
       return "immediate"
     if setting.get("applyTiming", "reboot") == "immediate" or value in setting.get("immediateValues", ()):
       self.store.save_now(key, value, expected_revision)
