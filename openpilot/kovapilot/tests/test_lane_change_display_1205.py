@@ -125,7 +125,7 @@ def test_controlsd_fills_the_four_fields(lat):
 
 
 def test_controlsd_source():
-  src = (ROOT / "selfdrive/controls/controlsd.py").read_text()
+  src = (ROOT / "selfdrive/controls/controlsd.py").read_text() + (ROOT / "kovapilot/addon/controlsd.py").read_text()  # kova_up10_1215 3부
   call = "\n".join(("     hudControl.leftLaneChangeTarget, hudControl.rightLaneChangeTarget) = lane_change_display(",
                      "      CC.latActive, CS.leftBlinker, CS.rightBlinker, model.meta.laneChangeState, model.meta.laneChangeDirection)"))
   assert call in src

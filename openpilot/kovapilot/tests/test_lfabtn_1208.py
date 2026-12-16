@@ -94,7 +94,7 @@ def test_setting_definition_and_text():
 
 
 def test_controlsd_sends_the_engaged_field():
-  with open(os.path.join(ROOT, "openpilot/selfdrive/controls/controlsd.py"), encoding="utf-8") as f:
+  with open(os.path.join(ROOT, "openpilot/kovapilot/addon/controlsd.py"), encoding="utf-8") as f:
     src = f.read()
   line = "CC.kovaAlwaysOnLateralEngaged = bool(getattr(ss, \"alwaysOnLateralEngaged\", False))"
   assert src.count(line) == 1

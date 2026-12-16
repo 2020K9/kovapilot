@@ -839,7 +839,7 @@ def test_controlsd_icon_matches_the_plan_a_count():
 
 
 def test_controlsd_fills_the_hud_field():
-  src = (ROOT / "selfdrive/controls/controlsd.py").read_text()
+  src = (ROOT / "kovapilot/addon/controlsd.py").read_text()  # kova_up10_1215 3부: controlsd's addon
   assert "hudControl.laneCentering = self.lane_centering_icon.update(" in src
   # kova_lkaicona_1203: from the lane lines, not from the lane centering state
   assert "CC.latActive, self.sm.alive['modelV2'] and lka_icon_lines_seen(model.laneLineProbs))" in src

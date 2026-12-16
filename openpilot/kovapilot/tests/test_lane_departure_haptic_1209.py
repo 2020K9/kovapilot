@@ -222,7 +222,7 @@ def test_constants_from_ldw():
 
 # ---- controlsd ------------------------------------------------------------------------------------------------------
 def test_controlsd_block_only_with_the_flag():
-  text = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()
+  text = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text() + (REPO / "openpilot/kovapilot/addon/controlsd.py").read_text()  # kova_up10_1215 3부
   tree = ast.parse(text)
   test = "lane_departure_haptic is not None and lane_departure_haptic.enabled"
   guarded = [node for node in ast.walk(tree) if isinstance(node, ast.If) and ast.unparse(node.test) == test]

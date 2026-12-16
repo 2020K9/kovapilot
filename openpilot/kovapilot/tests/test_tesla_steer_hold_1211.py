@@ -117,11 +117,12 @@ def test_fields_and_wiring():
   assert modeld.index("DH.update(driver_cs, sm['carControl'].latActive, lane_change_prob, ALC)") < \
     modeld.index("modelv2_send.modelV2.meta.kovaSteerHold = bool(getattr(ALC, \"steer_hold\", False))")
   controlsd = (OP / "selfdrive/controls/controlsd.py").read_text()
-  alive = controlsd.index("    if self.sm.alive['modelV2']:\n      # KOVA kova_adrvhold2_1209")
-  wire = controlsd.index("      CC.kovaSteerHold = CC.latActive and bool(getattr(model_v2.meta, \"kovaSteerHold\", False))")
-  assert alive < wire < controlsd.index("    if not CC.latActive:\n      self.LaC.reset()")
+  addon = (OP / "kovapilot/addon/controlsd.py").read_text()  # kova_up10_1215 3부: the block and latActive moved there
+  alive = addon.index("    if self.sm.alive['modelV2']:\n      # KOVA kova_adrvhold2_1209")
+  wire = addon.index("      CC.kovaSteerHold = CC.latActive and bool(getattr(model_v2.meta, \"kovaSteerHold\", False))")
+  assert alive < wire and controlsd.index("    self._kova_turn_signals(CC, model_v2)") < controlsd.index("    if not CC.latActive:\n      self.LaC.reset()")
   # the hold never makes latActive false (that would let the same turn signal start again, desire_helper prev_one_blinker)
-  lat = controlsd[controlsd.index("    CC.latActive = steering_requested(ss)"):controlsd.index("    CC.kovaAlwaysOnLateralEngaged")]
+  lat = addon[addon.index("  def _kova_lat_active"):addon.index("  def _kova_cc_flags")]
   assert "Hold" not in lat
   desire = (OP / "selfdrive/controls/lib/desire_helper.py").read_text()
   assert "    self.prev_one_blinker = one_blinker and lateral_active\n" in desire

@@ -271,7 +271,7 @@ def test_the_end_of_the_lane_change_ends_it():
 # ---- d
 
 def test_controlsd_lights_that_side_and_marks_the_hold():
-  src = (REPO / "openpilot/selfdrive/controls/controlsd.py").read_text()
+  src = (REPO / "openpilot/kovapilot/addon/controlsd.py").read_text()
   start = src.index("      kova_turn_signal = model_v2.meta.kovaTurnSignal\n")
   end = src.index("\n", src.index("      CC.kovaTurnSignalHold = ", start)) + 1
   block = textwrap.dedent(src[start:end])
