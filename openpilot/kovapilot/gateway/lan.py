@@ -21,7 +21,7 @@ from aiohttp import web
 
 from openpilot.kovapilot.gateway import wifi
 from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
-from openpilot.kovapilot.gateway.owner_registry import OWNER_FILE, OwnerRegistry
+from openpilot.kovapilot.gateway.owner_registry import OWNER_FILE, READER_FILE, OwnerRegistry
 from openpilot.kovapilot.gateway.wifi import PRIVATE_NETWORKS, WIFI_INTERFACE
 
 TOKEN_PATTERN = re.compile(r"[0-9a-f]{64}")
@@ -34,6 +34,9 @@ class LanAccess:
   # Automatic Wi-Fi only: the phone registered with a code shown on the comma.
   owner_digest: bytes | None = None
   owner_file: Path | None = None
+  # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: KovaLink read-only tokens (kovaweb '앱 연결', gateway/app_link.py) - automatic
+  # Wi-Fi only; apart from the owners, so is_owner keeps its meaning and a read token passes only the read checks (can_read)
+  reader_file: Path | None = None
 
   @property
   def authentication(self) -> str:
@@ -53,6 +56,12 @@ class LanAccess:
   @cached_property
   def registry(self) -> OwnerRegistry | None:
     return OwnerRegistry(self.owner_file, self.generation) if self.owner_file is not None else None
+
+  @cached_property
+  def readers(self) -> OwnerRegistry | None:
+    if self.token_digest is not None or self.reader_file is None:
+      return None
+    return OwnerRegistry(self.reader_file, self.generation)
 
   @property
   def owner_secrets(self) -> tuple[bytes, ...]:
@@ -80,6 +89,26 @@ class LanAccess:
       raise ValueError("owner pairing needs automatic Wi-Fi access and a 64 hex token")
     OwnerRegistry(self.owner_file).register(hashlib.sha256(token.encode("ascii")).digest(), replace, previous)
 
+  # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: read tokens. A read token is never an owner (is_owner, match_owner and every
+  # owner check stay as they were); the reads of the VPN and the revocation checks of a reading connection take can_read.
+  # KOVA: 읽기 토큰은 주인이 아님 — 읽기 검사(can_read)만 받음.
+  @property
+  def reader_secrets(self) -> tuple[bytes, ...]:
+    return self.readers.digests() if self.readers is not None else ()
+
+  def is_reader(self, headers: list[str]) -> bool:
+    digest = _bearer_digest(headers)
+    return digest is not None and any(hmac.compare_digest(digest, secret) for secret in self.reader_secrets)
+
+  def can_read(self, headers: list[str]) -> bool:
+    """An owner token or a read token of this generation."""
+    return self.is_owner(headers) or self.is_reader(headers)
+
+  def add_reader(self, token: str, label: str = "") -> None:
+    if self.readers is None or TOKEN_PATTERN.fullmatch(token) is None:
+      raise ValueError("a read token needs automatic Wi-Fi access and a 64 hex token")
+    self.readers.register(hashlib.sha256(token.encode("ascii")).digest(), label=label)
+
   def accepts_peer(self, local: str, remote: str) -> bool:
     if self.address is None or local != str(self.address.ip):
       return False
@@ -99,6 +128,16 @@ class LanAccess:
 
 
 LAN_ACCESS_KEY = web.AppKey("lan_access", LanAccess)
+
+
+def _bearer_digest(headers: list[str]) -> bytes | None:
+  """SHA-256 of the one bearer token of these Authorization headers (the form match_owner takes), else None."""
+  if len(headers) != 1:
+    return None
+  scheme, _, token = headers[0].partition(" ")
+  if scheme.lower() != "bearer" or TOKEN_PATTERN.fullmatch(token) is None:
+    return None
+  return hashlib.sha256(token.encode("ascii")).digest()
 LAN_SOCKETS_KEY = web.AppKey("lan_sockets", set)
 
 # The comma's Tailscale runs in userspace: tailscaled hands a tailnet
@@ -183,7 +222,7 @@ def load_lan_config(directory: Path, *, require_token: bool = True) -> tuple[Lan
   if require_token:
     return LanAccess(token_digest), context
   owner_file = directory / OWNER_FILE
-  return LanAccess(None, owner_file=owner_file), context
+  return LanAccess(None, owner_file=owner_file, reader_file=directory / READER_FILE), context
 
 
 def wifi_address() -> ipaddress.IPv4Interface | None:

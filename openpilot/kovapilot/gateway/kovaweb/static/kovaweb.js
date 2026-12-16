@@ -405,6 +405,48 @@ async function labInstall() {
   catch (e) { message(e.message, "error"); }
 }
 
+// ---- app connection: KovaLink's read-only token for the VPN (KOVA kova_kovaweb_1216_fix2 [인증 고침 A1], D10 A) ----
+// The page makes a one-time code (2 minutes, 5 tries) and shows it here only; KovaLink on the comma's Wi-Fi sends it to the comma
+// and gets its token from the comma - the token never comes to this page. KOVA: 앱 연결 코드(이 화면에만) · 모두 지우기.
+function renderAppLink(doc) {
+  const on = Boolean(doc && doc.available);
+  show($("kw-applink"), on);
+  if (!on) return;
+  $("kw-applink-state").textContent = doc.connected ? "보기만 하는 앱 연결 " + doc.connected + "개" : "연결된 앱 없음";
+  show($("kw-applink-clear"), doc.connected > 0);
+}
+
+async function loadAppLink() {
+  if (!kw.session || !(kw.session.parts || []).includes("appLink")) return;
+  renderAppLink(await api("/api/app-link"));
+}
+
+function hideAppLinkCode() {
+  clearTimeout(kw.appLinkTimer);
+  $("kw-applink-code").textContent = "";
+  show($("kw-applink-code"), false);
+}
+
+async function appLinkStart() {
+  try {
+    const doc = await api("/api/app-link/start", {});
+    renderAppLink(doc);
+    hideAppLinkCode();
+    $("kw-applink-code").textContent = doc.code;
+    show($("kw-applink-code"), true);
+    message("KovaLink '연결' 화면의 'VPN 으로 보기 연결'에 이 코드를 " + Math.round(doc.expiresIn / 60) + "분 안에 넣어 주세요(같은 Wi-Fi).", "waiting");
+    kw.appLinkTimer = setTimeout(() => { hideAppLinkCode(); loadAppLink().catch(() => {}); }, doc.expiresIn * 1000);
+  } catch (e) {
+    message(e.code === "app_link_busy" ? "방금 코드를 만들었습니다. 잠시 뒤 다시 눌러 주세요." : e.message, "error");
+  }
+}
+
+async function appLinkClear() {
+  if (!window.confirm("KovaLink 앱의 VPN 보기 연결을 모두 지웁니다. 다시 쓰려면 새 코드로 연결해야 합니다. 계속할까요?")) return;
+  try { renderAppLink(await api("/api/app-link/clear", {})); hideAppLinkCode(); message("앱 연결을 모두 지웠습니다.", "success"); }
+  catch (e) { message(e.message, "error"); }
+}
+
 // ---- device ----
 function requestId() {
   const bytes = new Uint8Array(12);
@@ -487,7 +529,7 @@ async function openTab(tab) {
   try {
     if (tab === "settings") await loadSettings();
     else if (tab === "git") await loadGit(false);
-    else if (tab === "network") await loadNetwork();
+    else if (tab === "network") { await loadNetwork(); await loadAppLink(); }
     else if (tab === "models") await loadModels();
   } catch (e) {
     if (e.status === 401) await refreshSession(); else message(e.message, "error");
@@ -525,6 +567,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("kw-vpn-stop").addEventListener("click", () => vpn("stop"));
   $("kw-vpn-disconnect").addEventListener("click", () => vpn("disconnect"));
   $("kw-lab-install").addEventListener("click", labInstall);
+  $("kw-applink-start").addEventListener("click", appLinkStart);
+  $("kw-applink-clear").addEventListener("click", appLinkClear);
   $("kw-restart").addEventListener("click", restart);
   $("kw-models-unschedule").addEventListener("click", modelUnschedule);
   $("kw-logout").addEventListener("click", logout);

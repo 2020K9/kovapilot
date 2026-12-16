@@ -25,6 +25,7 @@ from openpilot.kovapilot.config.kova_params import (
   KovaParamsValidationError,
 )
 from openpilot.kovapilot.gateway import apply_states
+from openpilot.kovapilot.gateway.app_link import AppLink, AppLinkCodeInvalid, AppLinkExpired, AppLinkUnavailable
 from openpilot.kovapilot.gateway.auto_update import KEY as AUTO_UPDATE_SETTING_KEY, AutoUpdate
 from openpilot.kovapilot.gateway.camera import camera_offer
 from openpilot.kovapilot.gateway.device_restart import DeviceRestart, RestartBlocked
@@ -52,6 +53,9 @@ LINK_READS = frozenset({
   ("GET", "/v1/health"), ("GET", "/v1/kova-params"), ("GET", "/v1/vehicle-info"), ("GET", "/v1/telemetry"),
   ("POST", "/v1/stream"), ("GET", "/v1/git/status"), ("GET", "/v1/git/log"), ("GET", "/v1/git/branches"), ("GET", "/v1/lab-access"),
   ("GET", "/v1/vpn"), ("GET", "/v1/models"), ("GET", "/v1/models/jobs/{job_id}"),
+  # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1] (D10 A): KovaLink trades a code made on kovaweb for its read-only token
+  # (gateway/app_link.py) - it changes nothing of the device; the token it gives reads only (LanAccess.can_read). Wi-Fi only.
+  ("POST", "/v1/app-link/confirm"),
 })
 LINK_WRITES = frozenset({
   ("POST", "/v1/kova-params/update"), ("POST", "/v1/git/plan"), ("POST", "/v1/git/switch"),
@@ -86,6 +90,8 @@ VEHICLE_INFO_KEY = web.AppKey("vehicle_info", Callable[[], dict])
 AUTO_UPDATE_KEY = web.AppKey("auto_update", AutoUpdate)
 # KovaLink's lab access key (gateway/lab_access.py, kova_labkey_1204)
 LAB_ACCESS_KEY = web.AppKey("lab_access", LabAccess)
+# KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: the read-only token of a KovaLink (gateway/app_link.py)
+APP_LINK_KEY = web.AppKey("app_link", AppLink)
 
 
 class OffroadProvider(Protocol):
@@ -235,6 +241,12 @@ async def health(request: web.Request) -> web.Response:
     body.update(owner=_is_owner(request), ownerRegistered=access.owner_secret is not None,
                 # KOVA kova_kovaweb_1216: owner registration moved to kovaweb - KovaLink is never offered a code here
                 ownerPairing=False)
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: this request carried a read-only token (never an owner) / the comma gives one
+    # for a kovaweb code on its Wi-Fi
+    reader = getattr(access, "is_reader", None)
+    body["reader"] = bool(reader is not None and reader(request.headers.getall("Authorization", [])))
+    app_link = request.app.get(APP_LINK_KEY)
+    body["appLink"] = bool(app_link is not None and app_link.available and not tailnet)
     if body["ownerPairing"] and PAIR_STATE_KEY in request.app:
       body["ownerPairingAllowed"] = request.app[PAIR_STATE_KEY]()
   return web.json_response(body, headers={"Cache-Control": "no-store"})
@@ -351,10 +363,12 @@ async def local_client(request, handler):
   local = request.transport.get_extra_info("sockname") if request.transport else None
   if request.secure and _tailnet_listener(request, local):
     # The owner's phone over the VPN: every request needs the owner token.
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: or a KovaLink read-only token (can_read) - reads only: every write is refused
+    # before this (link_read_only), and a route only an owner reads asks for the owner itself (_is_owner).
     access = request.app.get(LAN_ACCESS_KEY)
     if access is None or "Origin" in request.headers:
       return _error(403, "tailnet_client_required", "use the KovaLink app over the comma VPN")
-    if not access.is_owner(request.headers.getall("Authorization", [])):
+    if not access.can_read(request.headers.getall("Authorization", [])):
       response = _error(401, "authentication_required", "the owner token is required over the VPN")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
@@ -370,8 +384,8 @@ async def local_client(request, handler):
       response = _error(401, "authentication_required", "valid Gateway credentials are required")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
-    if access.token_digest is None and auth and not access.is_owner(auth):
-      # A revoked or unknown owner credential must fail loudly.
+    if access.token_digest is None and auth and not access.can_read(auth):
+      # A revoked or unknown owner credential must fail loudly (KOVA fix2 A1: a read token is a known credential too).
       response = _error(401, "authentication_required", "the owner token is not valid for this device")
       response.headers["WWW-Authenticate"] = "Bearer"
       return response
@@ -407,8 +421,8 @@ async def telemetry_stream(request):
   async def publish():
     try:
       while not ws.closed:
-        if owner_auth and not request.app[LAN_ACCESS_KEY].is_owner(owner_auth):
-          break  # Do not deliver more telemetry to a revoked owner session.
+        if owner_auth and not request.app[LAN_ACCESS_KEY].can_read(owner_auth):
+          break  # Do not deliver more telemetry to a revoked owner session (KOVA fix2 A1: or a revoked read token).
         frame = source()
         if frame is not None:
           await asyncio.wait_for(ws.send_json(frame), 2)
@@ -551,6 +565,34 @@ async def owner_confirm(request):
   return web.json_response({"token": token}, headers={"Cache-Control": "no-store"})
 
 
+async def app_link_confirm(request):
+  """KOVA kova_kovaweb_1216_fix2 [인증 고침 A1] (D10 A): KovaLink sends the code shown on kovaweb, on the comma's Wi-Fi (not the VPN,
+  not loopback), and gets its read-only token in this answer - the only place it ever goes. KOVA: 앱 코드 → 읽기 토큰(같은 Wi-Fi)."""
+  link = request.app.get(APP_LINK_KEY)
+  if link is None or not link.available or not request.secure or request.get(VIA_TAILNET, False):
+    return _error(404, "app_link_unavailable", "connect on the comma's Wi-Fi with a code from kovaweb")
+  try:
+    body = await request.json()
+  except (ValueError, TypeError):
+    body = None
+  if not isinstance(body, dict) or set(body) != {"code"} or not isinstance(body["code"], str) or \
+     re.fullmatch(r"[0-9]{6}", body["code"]) is None:
+    return _error(400, "invalid_request", "expected a six digit code")
+  label = "".join(ch for ch in (request.headers.get("User-Agent") or "") if ch.isprintable())[:60]
+  try:
+    token = await asyncio.to_thread(link.confirm, body["code"], label)
+  except AppLinkUnavailable:
+    return _error(404, "app_link_unavailable", "connect on the comma's Wi-Fi with a code from kovaweb")
+  except AppLinkExpired:
+    return _error(410, "app_link_expired", "make a new code on kovaweb")
+  except AppLinkCodeInvalid as exc:
+    return web.json_response({"error": {"code": "app_link_code_invalid", "message": "the code does not match",
+                                        "remainingAttempts": exc.remaining}}, status=403)
+  except (OSError, ValueError):
+    return _error(503, "app_link_unavailable", "the comma could not save the app connection")
+  return web.json_response({"token": token, "access": "read"}, headers={"Cache-Control": "no-store"})
+
+
 async def git_api(request):
   repo = request.app.get(GIT_KEY)
   if repo is None:
@@ -682,7 +724,7 @@ def create_app(store: KovaParamsStore, offroad_provider: OffroadProvider, *, par
                restart=None, owner_pairing=None, vehicle_info=None, auto_update=None, models=None,
                car_params: Callable[[], bytes | None] | None = None,
                session_car_params: apply_states.SessionCarParams | None = None,
-               lab_access: LabAccess | None = None) -> web.Application:
+               lab_access: LabAccess | None = None, app_link: AppLink | None = None) -> web.Application:
   app = web.Application(client_max_size=MAX_REQUEST_BYTES, middlewares=[link_read_only, local_client])
   app[KOVA_PARAMS_STORE_KEY] = store
   app[OFFROAD_PROVIDER_KEY] = offroad_provider
@@ -724,6 +766,8 @@ def create_app(store: KovaParamsStore, offroad_provider: OffroadProvider, *, par
     app[AUTO_UPDATE_KEY] = auto_update
   if lab_access is not None:
     app[LAB_ACCESS_KEY] = lab_access
+  if app_link is not None:
+    app[APP_LINK_KEY] = app_link
   app.on_shutdown.append(close_sockets)
   app.router.add_get("/v1/health", health)
   app.router.add_get("/v1/kova-params", get_kova_params)
@@ -740,6 +784,8 @@ def create_app(store: KovaParamsStore, offroad_provider: OffroadProvider, *, par
   # KovaLink's lab access key (kova_labkey_1204): read, and add on the owner's request only
   app.router.add_get("/v1/lab-access", lab_access_status, allow_head=False)
   app.router.add_post("/v1/lab-access/install", lab_access_install)
+  # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: a kovaweb code -> KovaLink's read-only token (404 without one)
+  app.router.add_post("/v1/app-link/confirm", app_link_confirm)
   if models is not None:
     # eGPU model choice for the next ignition (kova_modelsel_impl_1202, gateway/models_api.py)
     from openpilot.kovapilot.gateway.models_api import attach as attach_models

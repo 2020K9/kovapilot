@@ -16,6 +16,8 @@ from openpilot.kovapilot.gateway import DEVICE_PACKAGES
 from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGeneration
 
 OWNER_FILE = "owner.sha256"  # Keep the legacy path, including for an offline identity reset.
+# KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: KovaLink read-only tokens (kovaweb '앱 연결') in the same form, next to the owners
+READER_FILE = "kovalink_readers.json"
 HEX = re.compile(r"[0-9a-f]{64}")
 
 
@@ -77,7 +79,7 @@ class OwnerRegistry:
     finally:
       os.close(directory)
 
-  def register(self, digest, replace=False, previous=None):
+  def register(self, digest, replace=False, previous=None, label=""):
     def add(owners):
       generation = self.generation.current()  # KOVA fix2 A3: made in this generation (unreadable: nothing is written)
       if any(e["digest"] == digest.hex() for e in owners.values()):
@@ -94,8 +96,8 @@ class OwnerRegistry:
         raise ValueError("duplicate identifier")
       if replace:
         owners.clear()
-      owners[ident] = {"registered": datetime.now(UTC).isoformat(timespec="seconds"), "label": "", "digest": digest.hex(),
-                       "generation": generation}
+      owners[ident] = {"registered": datetime.now(UTC).isoformat(timespec="seconds"),
+                       "label": "".join(ch for ch in label if ch.isprintable())[:60], "digest": digest.hex(), "generation": generation}
     self._update(add)
 
   def clear(self):

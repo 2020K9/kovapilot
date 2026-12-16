@@ -133,6 +133,9 @@ def main() -> None:
   # KOVA kova_kovaweb_1216: kept by name for kovaweb too (restart button, lab access key)
   device_restart = DeviceRestart(partial(restart_allowed, PC), lambda: device_state_params.put_bool(REBOOT_KEY, True, block=True))
   lab_access = LabAccess(Params(), parked_or_offroad)
+  # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1] (D10 A): KovaLink's read-only token for a code made on kovaweb (automatic Wi-Fi only)
+  from openpilot.kovapilot.gateway.app_link import AppLink
+  app_link = AppLink(lan[0]) if lan is not None and lan[0].token_digest is None else None
   app = create_app(
     store, is_offroad,
     parked_provider=telemetry.is_parked_and_disengaged, applied_cruise_provider=telemetry.applied_cruise_sync,
@@ -154,6 +157,7 @@ def main() -> None:
     session_car_params=session_car_params,
     # KovaLink's lab access key (kova_labkey_1204): the same condition as the VPN registration below
     lab_access=lab_access,
+    app_link=app_link,
   )
   if owner_pairing is not None:
     from openpilot.kovapilot.gateway.app import PAIR_STATE_KEY, watch_pairing
@@ -193,6 +197,9 @@ def main() -> None:
     from openpilot.kovapilot.gateway.kovaweb.device import device_part
     from openpilot.kovapilot.gateway.kovaweb.network import network_part
     web_parts.append(network_part(tailscale=tailscale if not PC else None, lab=lab_access))
+    # '앱 연결': the one-time code for KovaLink's read-only token, and ending every app connection (kovaweb/app_link.py)
+    from openpilot.kovapilot.gateway.kovaweb.app_link import app_link_part
+    web_parts.append(app_link_part(app_link))
     web_parts.append(device_part(device_restart))
     # the eGPU model choice, KovaLink reads it only now (kovaweb/models.py)
     from openpilot.kovapilot.gateway.kovaweb.models import models_part

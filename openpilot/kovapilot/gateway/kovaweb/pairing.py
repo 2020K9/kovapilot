@@ -16,7 +16,7 @@ import re
 
 from aiohttp import web
 
-from openpilot.kovapilot.gateway.kovaweb.app import SESSIONS_KEY, answer, error, login, public, read_json
+from openpilot.kovapilot.gateway.kovaweb.app import ACCESS_KEY, SESSIONS_KEY, answer, error, login, public, read_json
 from openpilot.kovapilot.gateway.owner_pairing import PairingBlocked, PairingBusy, PairingCodeInvalid, PairingExpired
 
 CODE = re.compile(r"[0-9]{6}")
@@ -80,8 +80,11 @@ def owner_part(pairing, state=None, registry=None):
         # anything failing after it leaves the old ones dead and only this login answers 503 (a new code does it again).
         # KOVA: 세대 먼저 → 지우기 → 새 세션, 어디서 실패해도 옛 것은 이미 무효.
         await asyncio.to_thread(sessions.generation.bump)
-        if registry is not None:
-          await asyncio.to_thread(registry.clear)
+        # KOVA fix2 [인증 고침 A1]: the KovaLink read tokens go with the owners (a code made before is refused by its generation)
+        readers = getattr(request.app[ACCESS_KEY], "readers", None)
+        for registered in (registry, readers):
+          if registered is not None:
+            await asyncio.to_thread(registered.clear)
         secret = await asyncio.to_thread(sessions.create, label, replace_all=True)
       else:
         secret = await asyncio.to_thread(sessions.create, label)

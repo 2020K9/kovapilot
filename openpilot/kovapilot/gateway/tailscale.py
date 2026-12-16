@@ -223,8 +223,14 @@ class Tailscale:
   def _has_owner_token(self, request: web.Request) -> bool:
     return self.access.is_owner(request.headers.getall("Authorization", []))
 
+  def _can_read(self, request: web.Request) -> bool:
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: the VPN state (GET) reads with a KovaLink read-only token too; a change (POST)
+    # stays the owner's (and is refused before this anyway: gateway/app.py LINK_WRITES)
+    return self.access.can_read(request.headers.getall("Authorization", []))
+
   async def manage(self, request: web.Request) -> web.Response:
-    if not request.secure or request.app.get(LAN_ACCESS_KEY) is not self.access or not self._has_owner_token(request):
+    allowed = self._has_owner_token(request) if request.method == "POST" else self._can_read(request)
+    if not request.secure or request.app.get(LAN_ACCESS_KEY) is not self.access or not allowed:
       raise web.HTTPForbidden()
     if request.method == "POST":
       async with self.lock:
@@ -267,8 +273,10 @@ class Tailscale:
     if (request.remote != "127.0.0.1" or self.current["state"] != "connected" or "Origin" in request.headers
         or len(auth) != 1):
       raise web.HTTPForbidden()
+    # KOVA kova_kovaweb_1216_fix2 [인증 고침 A1]: the device snapshot is a VPN read - a read-only token's derived token passes too
+    secrets = (*self.access.owner_secrets, *getattr(self.access, "reader_secrets", ()))
     if not auth[0].isascii() or not any(hmac.compare_digest(auth[0], "Bearer " + hmac.digest(secret, READ_TOKEN_CONTEXT, "sha256").hex())
-                                        for secret in self.access.owner_secrets):
+                                        for secret in secrets):
       raise web.HTTPForbidden()
     info = await asyncio.to_thread(self.device_info)
     return web.json_response({**info, "telemetry": self.telemetry()}, headers={"Cache-Control": "no-store"})
