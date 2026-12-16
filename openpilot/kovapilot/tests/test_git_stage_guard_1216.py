@@ -172,7 +172,7 @@ def test_a_candidate_an_older_prepare_made_without_the_guard_is_not_swapped_in(w
 
 @pytest.mark.parametrize("change, gap", [
   (None, None),
-  ("comment out the watch", "launch_chffrplus.sh:watch"),
+  ("comment out the watch", "launch_chffrplus.sh:guardBlock"),
   ("manager before the guard", "launch_chffrplus.sh:order"),
   ("not executable", "launch_chffrplus.sh:notExecutable"),
   ("launch_openpilot.sh links to it", None),
@@ -271,7 +271,7 @@ def test_a_git_error_or_timeout_in_the_check_leaves_the_running_version(world, m
   real = git_stage.git
 
   def broken(repo, *args, **kwargs):
-    if "update-index" in args:  # the content hash of the check
+    if "ls-tree" in args:  # raw committed tree read in the content check
       raise failure
     return real(repo, *args, **kwargs)
   monkeypatch.setattr(git_stage, "git", broken)
