@@ -339,7 +339,8 @@ function stageDetail(stage) {
 }
 
 async function loadGit(refresh) {
-  const doc = await api("/api/git" + (refresh ? "?branches=1" : ""));
+  stopGitWatch();
+  const doc = await gitCall("/api/git" + (refresh ? "?branches=1" : ""));
   renderGit(doc);
   watchGit(doc);
 }
@@ -348,10 +349,23 @@ async function loadGit(refresh) {
 // 프로세스) — 취소 답은 cancelRequested 로 '멈추는 중'을 말하고, 끝(cancelled·ready·failed)은 다시 읽어야 보임. 상태가
 // preparing 이면 GIT_POLL.everyMs 마다 최대 GIT_POLL.limitMs 다시 읽음(가지 목록 안 받음) — 다른 상태·오류·다른 탭·로그아웃이면 멈춤,
 // 페이지에 돌아오면(visibilitychange·focus) 바로 읽음. KOVA: 준비 중이면 3초마다 최대 30분 다시 읽음.
+// KOVA 웹 층 3(비서실장님 12/16 22:5x 재현: 다시 읽기가 GET 을 기다리는 동안 다시 걸면 예약이 둘, 멈춘 뒤에도 하나가 남고
+// 옛 preparing 답이 끝을 덮을 수 있었음): Git 요청은 한 번에 하나, 보낸 차례대로(gitCall) — 나중에 그리는 답이 앞서 그린 답보다 옛지 않음.
+// 다시 읽기에는 세대(gen)가 있어 멈추거나 다시 걸면(읽기·준비·취소·다른 탭·로그아웃) 세대가 바뀌고, 그 전에 보낸 읽기의 답은
+// 그리지도 다시 걸지도 않음 → 예약은 늘 하나 이하, 다른 요청이 길에 있으면 다시 읽기는 보내지 않음(그 답이 다시 걸음).
 const GIT_POLL = { everyMs: 3000, limitMs: 1800000 };
-const gitWatch = { timer: null, until: 0, reading: false };
+const gitWatch = { timer: null, until: 0, reading: false, gen: 0, pending: 0, chain: Promise.resolve() };
+
+// every Git request goes one at a time, in the order sent (a later one waits for the one on its way)
+function gitCall(path, body) {
+  gitWatch.pending += 1;
+  const run = gitWatch.chain.then(() => api(path, body));
+  gitWatch.chain = run.then(() => {}, () => {}).then(() => { gitWatch.pending -= 1; });
+  return run;
+}
 
 function stopGitWatch() {
+  gitWatch.gen += 1;  // a read of an older watch is neither drawn nor scheduled again
   if (gitWatch.timer !== null) clearTimeout(gitWatch.timer);
   gitWatch.timer = null;
 }
@@ -362,22 +376,24 @@ function gitPreparing(doc) {
 
 function watchGit(doc) {
   stopGitWatch();
-  if (!gitPreparing(doc)) return;
+  if (!gitPreparing(doc) || kw.tab !== "git" || !kw.session || !kw.session.loggedIn) return;
   gitWatch.until = Date.now() + GIT_POLL.limitMs;
   gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
 }
 
 async function gitTick() {
   gitWatch.timer = null;
-  if (kw.tab !== "git" || !kw.session || !kw.session.loggedIn || Date.now() >= gitWatch.until) return;
+  const gen = gitWatch.gen;
+  if (kw.tab !== "git" || !kw.session || !kw.session.loggedIn || Date.now() >= gitWatch.until || gitWatch.pending > 0) return;
   let doc;
   try {
-    doc = await api("/api/git");
+    doc = await gitCall("/api/git");
   } catch (e) {
+    if (gen !== gitWatch.gen) return;
     if (e.status === 401) await refreshSession().catch(() => {}); else message(e.message, "error");
     return;
   }
-  if (kw.tab !== "git") return;
+  if (gen !== gitWatch.gen || kw.tab !== "git") return;  // stopped or started again meanwhile: this answer is not drawn
   renderGit(doc);
   if (gitPreparing(doc) && Date.now() < gitWatch.until) gitWatch.timer = setTimeout(gitTick, GIT_POLL.everyMs);
 }
@@ -395,26 +411,29 @@ async function gitPrepare() {
   const commit = $("kw-git-commit").value.trim() || null;
   if (!branch) { message("가지를 골라 주세요.", "warning"); return; }
   if (commit !== null && !/^[0-9a-f]{40}$/.test(commit)) { message("커밋은 40자리 소문자 16진수입니다.", "warning"); return; }
+  stopGitWatch();
   try {
-    const doc = await api("/api/git/prepare", { branch: branch, commit: commit });
+    const doc = await gitCall("/api/git/prepare", { branch: branch, commit: commit });
     renderGit(doc);
     watchGit(doc);
     message("준비를 시작했습니다. 지금 판은 그대로 돌고, 끝나면 다음 재부팅 때 바뀝니다.", "success");
-  } catch (e) { message(e.message, "error"); }
+  } catch (e) { message(e.message, "error"); watchGit(kw.git); }
 }
 
 // KOVA kovaweb_1216 Git 통합(부모 12/16): 취소 답이 받았는지를 말함 — 못 받음(cancelDeferred)이면 다시 누르라고, 준비 중 취소를
-// 받았으면(cancelRequested) 멈추는 중이며 다음 부팅에 안 들어감을, 그 밖에는 취소함을.
+// 받았으면(cancelRequested) 멈추는 중이며 다음 부팅에 안 들어감을, 그 밖에는 취소함을. 요청 수락(cancelRequested)과 취소 완료
+// (다시 읽은 cancelled)는 따로 말함.
 async function gitCancel() {
+  stopGitWatch();
   try {
-    const doc = await api("/api/git/cancel", {});
+    const doc = await gitCall("/api/git/cancel", {});
     renderGit(doc);
     watchGit(doc);
     const answer = doc.cancel || {};
     if (answer.cancelDeferred) message(CANCEL_DEFERRED[answer.cancelDeferred] || answer.cancelDeferred, "warning");
     else if (answer.cancelRequested) message("취소를 받았습니다 — 준비를 멈추는 중이며, 이 판은 다음 부팅에 들어가지 않습니다.", "success");
     else message("준비한 판을 취소했습니다.", "success");
-  } catch (e) { message(e.message, "error"); }
+  } catch (e) { message(e.message, "error"); watchGit(kw.git); }
 }
 
 // ---- network ----

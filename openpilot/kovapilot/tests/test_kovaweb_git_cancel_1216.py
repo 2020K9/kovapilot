@@ -69,7 +69,8 @@ def test_the_page_reads_a_preparing_stage_again_until_it_ends():
     body = re.search(rf"async function {re.escape(name)} \{{(.*?)\n\}}", js, re.S).group(1)
     assert "watchGit(doc)" in body, name
   tick = re.search(r"async function gitTick\(\) \{(.*?)\n\}", js, re.S).group(1)
-  assert 'kw.tab !== "git"' in tick and "kw.session.loggedIn" in tick and 'api("/api/git")' in tick and "gitPreparing(doc)" in tick
+  assert 'kw.tab !== "git"' in tick and "kw.session.loggedIn" in tick and 'gitCall("/api/git")' in tick and "gitPreparing(doc)" in tick
+  assert "gen !== gitWatch.gen" in tick and "gitWatch.pending > 0" in tick  # 웹 층 3: 옛 세대 답은 안 그림·길에 있으면 안 보냄
   assert 'doc.stage.phase === "preparing"' in re.search(r"function gitPreparing\(doc\) \{(.*?)\n\}", js, re.S).group(1)
   for name in ("openTab(tab)", "refreshSession()"):
     assert "stopGitWatch()" in re.search(rf"async function {re.escape(name)} \{{(.*?)\n\}}", js, re.S).group(1), name
