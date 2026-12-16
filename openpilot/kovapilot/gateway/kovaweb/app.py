@@ -115,7 +115,7 @@ async def web_guard(request: web.Request, handler):
     return error(403, "host_mismatch", "use the comma's VPN IPv4 address" if via_vpn else "use the comma's Wi-Fi IPv4 address")
   request[VIA_VPN] = via_vpn
   if "Authorization" in request.headers:
-    return error(403, "link_token_not_accepted", "kovaweb does not take KovaLink tokens; log in with the code on the comma")
+    return error(403, "link_token_not_accepted", "kovaweb does not take KovaLink tokens; register this browser with the code on the comma")
   change = request.method not in ("GET", "HEAD")
   if change:
     if request.headers.get("Origin") != f"https://{request.host}":
@@ -131,7 +131,7 @@ async def web_guard(request: web.Request, handler):
   route_handler = getattr(request.match_info, "handler", None)
   if not getattr(route_handler, PUBLIC, False):
     if ident is None:
-      return error(401, "login_required", "log in with the code shown on the comma")
+      return error(401, "login_required", "register this browser with the code shown on the comma")
     if change and not sessions.check_csrf(secret, request.headers.get(CSRF_HEADER)):
       return error(403, "csrf_required", "reload the page")
   try:
@@ -139,6 +139,13 @@ async def web_guard(request: web.Request, handler):
   except web.HTTPException as exc:
     _secure_headers(exc)
     raise
+  # KOVA kova_kovaweb_1216_webfix W3 (janpoo 12/17 01:03 '소유자 등록만 하면 바로 쓸수 있게'): a registered browser that is used keeps its
+  # registration - the end moves to 30 days after this use (written at most once a day, sessions.use) and the cookie gets its
+  # Max-Age again then; not when the answer itself set or removed the cookie (a registration, unregistering this browser).
+  # KOVA: 쓸 때마다 끝을 늘림(하루 한 번 쓰기) + 그때 쿠키 max_age 다시.
+  if ident is not None and COOKIE not in response.cookies and not response.prepared:
+    if await asyncio.to_thread(sessions.use, secret):
+      login(response, secret)
   _secure_headers(response)
   return response
 

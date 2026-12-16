@@ -2,10 +2,14 @@
 
 A session is a random 32-byte secret in an HttpOnly, SameSite=Strict, Secure cookie. The comma keeps only its SHA-256, in
 a file next to the owner registry (0600, the gateway user's own, no symlink, replaced atomically like owner_registry.py).
-A session ends at its expiry (SESSION_SECONDS after the comma-screen code), on logout, or when the owner is registered
-again from the comma screen (recovery, D2): then every KovaLink owner token and every web session go at once.
+A session ends SESSION_SECONDS after it was last used, on unregistering this browser (the 'logout' route), or when the owner
+is registered again from the comma screen (recovery, D2): then every KovaLink owner token and every web session go at once;
+past MAX_SESSIONS the one whose end comes first goes.
+KOVA kova_kovaweb_1216_webfix W3 (janpoo 12/17 01:03 '그냥 소유자 등록만 하면 바로 쓸수 있게'): a registered browser that comes back
+keeps working without a code - each use moves the end out to SESSION_SECONDS after it (use(): written at most once every
+EXTEND_SECONDS per session, and then the cookie's Max-Age is given again). Before, the end stayed SESSION_SECONDS after the code.
 A KovaLink bearer token is never a web session, and a web session is never a KovaLink token.
-KOVA: 웹 세션 = 쿠키 비밀값(기기엔 SHA-256 만), 만료·로그아웃·분실 복구 재등록 때 끝.
+KOVA: 웹 세션 = 쿠키 비밀값(기기엔 SHA-256 만), 끝 = 마지막으로 쓴 뒤 30일(늘리는 쓰기는 하루 한 번) · 등록 해제 · 분실 복구 · 넘침.
 """
 from __future__ import annotations
 
@@ -28,6 +32,8 @@ from openpilot.kovapilot.gateway.auth_generation import GENERATION_FILE, AuthGen
 SESSIONS_FILE = "kovaweb_sessions.json"
 COOKIE = "kovaweb"
 SESSION_SECONDS = 30 * 24 * 3600
+# KOVA webfix W3: a use writes the moved end at most this often per session
+EXTEND_SECONDS = 24 * 3600
 MAX_SESSIONS = 8
 CSRF_CONTEXT = b"kovaweb-csrf-v1"
 SECRET = re.compile(r"[0-9a-f]{64}")
@@ -82,10 +88,13 @@ class WebSessions:
     return sessions
 
   def _update(self, change) -> None:
+    """change(sessions) edits the record in place; when it returns False nothing is written (KOVA webfix W3: a use that
+    moves nothing does not write)."""
     with self._lock:
       if self.path is None:
         sessions = self._read()
-        change(sessions)
+        if change(sessions) is False:
+          return
         self._memory = sessions
         return
       self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +105,8 @@ class WebSessions:
           sessions = self._read()
         except (ValueError, OSError):
           sessions = {}  # an unreadable record authorizes nobody; the next write starts it again
-        change(sessions)
+        if change(sessions) is False:
+          return
         fd, name = tempfile.mkstemp(dir=self.path.parent, prefix=".kovaweb.")
         try:
           with os.fdopen(fd, "w", encoding="ascii") as f:
@@ -130,8 +140,10 @@ class WebSessions:
     def add(sessions):
       generation = written_generation(self.generation, expected_generation)
       live = {} if replace_all else {k: v for k, v in self._live(sessions, now).items() if v.get("generation", 0) == generation}
+      # KOVA webfix W3: past MAX_SESSIONS the one whose end comes first goes - the least recently used (each use moves the end
+      # out); with no use since the code that is the oldest one, as before
       while len(live) >= MAX_SESSIONS:
-        live.pop(min(live, key=lambda k: live[k]["created"]))
+        live.pop(min(live, key=lambda k: (live[k]["expires"], live[k]["created"])))
       ident = secrets.token_hex(8)
       live[ident] = {"digest": _digest(secret), "created": now, "expires": now + SESSION_SECONDS, "label": label,
                      "generation": generation}
@@ -159,6 +171,43 @@ class WebSessions:
   def revoke(self, secret: str) -> None:
     digest = _digest(secret) if isinstance(secret, str) else ""
     self._update(lambda sessions: [sessions.pop(k) for k in [k for k, v in sessions.items() if v["digest"] == digest]])
+
+  def use(self, secret: str | None) -> bool:
+    """KOVA kova_kovaweb_1216_webfix W3: a live session of this generation is being used - its end moves to SESSION_SECONDS
+    from now when its last move (or its code) is at least EXTEND_SECONDS old; True when that was written (the page gives the
+    cookie's Max-Age again). Nothing else is ever changed here, and an unreadable record or generation writes nothing.
+    KOVA: 쓸 때마다 끝을 30일 뒤로, 쓰기는 세션마다 하루 한 번 넘지 않게."""
+    if not isinstance(secret, str) or not SECRET.fullmatch(secret):
+      return False
+    digest = _digest(secret)
+    now = int(self.clock())
+
+    def due(entry, generation) -> bool:
+      return (hmac.compare_digest(entry["digest"], digest) and entry["expires"] > now and entry.get("generation", 0) == generation
+              and now - (entry["expires"] - SESSION_SECONDS) >= EXTEND_SECONDS)
+    try:
+      if not any(due(entry, self.generation.current()) for entry in self._read().values()):
+        return False
+    except (ValueError, OSError):
+      return False
+    moved = []
+
+    def extend(sessions):
+      try:
+        generation = self.generation.current()
+      except (ValueError, OSError):
+        return False
+      for entry in sessions.values():
+        if due(entry, generation):
+          entry["expires"] = now + SESSION_SECONDS
+          moved.append(True)
+          return None
+      return False
+    try:
+      self._update(extend)
+    except (ValueError, OSError):
+      return False
+    return bool(moved)
 
   def clear(self) -> None:
     self._update(lambda sessions: sessions.clear())

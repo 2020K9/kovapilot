@@ -131,7 +131,8 @@ const SAVE_FAILED = {
   storageFailed: "콤마 저장소를 읽거나 쓰지 못했습니다 — 다시 해 주세요.",
 };
 
-// ---- login (owner registration) ----
+// ---- owner registration (KOVA kova_kovaweb_1216_webfix W3: no kovaweb 'login' - a right code registers this browser and the
+// page goes straight on; a registered browser that comes back works without a code) ----
 async function pairStart() {
   try {
     const r = await api("/api/pair/start", {});
@@ -147,11 +148,12 @@ async function pairStart() {
 async function pairConfirm(mode) {
   const code = $("kw-code").value.trim();
   if (!/^[0-9]{6}$/.test(code)) { message("여섯 자리 숫자를 넣어 주세요.", "warning"); return; }
-  if (mode === "recover" && !window.confirm("등록된 KovaLink 와 다른 브라우저 로그인을 모두 지우고 이 휴대폰만 남깁니다. 계속할까요?")) return;
+  if (mode === "recover" && !window.confirm("등록된 KovaLink 와 다른 브라우저 등록을 모두 지우고 이 휴대폰만 남깁니다. 계속할까요?")) return;
   try {
     await api("/api/pair/confirm", { code: code, mode: mode });
-    message(mode === "recover" ? "새로 등록했습니다. 예전 등록은 모두 지웠습니다." : "등록했습니다.", "success");
+    $("kw-code").value = "";
     await refreshSession();
+    message(mode === "recover" ? "새로 등록했습니다. 예전 등록은 모두 지웠습니다." : "등록했습니다. 이 브라우저는 다시 와도 코드 없이 씁니다.", "success");
   } catch (e) {
     const left = e.data && e.data.error && e.data.error.remainingAttempts;
     message(left !== undefined ? "코드가 틀렸습니다. 남은 횟수 " + left : e.message, "error");
@@ -651,8 +653,11 @@ async function restart() {
 }
 
 async function logout() {
+  // KOVA webfix W3: '이 브라우저 등록 해제' (the route keeps its name) - asked first, the way back is the code in the car
+  if (!window.confirm("이 브라우저 등록을 해제합니다. 다시 쓰려면 콤마 화면 코드로 다시 등록해야 합니다. 계속할까요?")) return;
   try { await api("/api/logout", {}); } catch (e) { /* the cookie goes anyway */ }
   await refreshSession();
+  message("이 브라우저 등록을 해제했습니다.", "success");
 }
 
 // ---- tabs ----
