@@ -107,6 +107,8 @@ LAN_SOCKETS_KEY = web.AppKey("lan_sockets", set)
 # phone over the VPN.
 TAILNET_PORT = 8083
 TAILNET_KEY = web.AppKey("tailnet_port", int)
+# KOVA kova_kovaweb_1216_fix2 [인증 고침 A4]: serve_lan looks at the Wi-Fi address (and binds what is missing) every this many seconds
+WATCH_SECONDS = 2
 # (local, peer) of a plain loopback connection -> True when tailscaled made
 # it (a tailnet peer), which the loopback API must not trust.
 LOOPBACK_GUARD_KEY = web.AppKey("loopback_guard", Callable)
@@ -241,6 +243,7 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_ap
   web_site = None
   advertisement = None
   last_error_address = None
+  last_web_error_address = None
   try:
     await runner.setup()
     if web_runner is not None:
@@ -275,13 +278,20 @@ async def serve_lan(app, port, context, on_bind_error, *, advertise=None, web_ap
             if address != last_error_address:
               on_bind_error()
               last_error_address = address
-          if site is not None and web_runner is not None:
-            try:
-              web_site = await _start_sock_site(web_runner, address, web_port, context)
-            except (OSError, AttributeError):
-              on_bind_error()
+      # KOVA kova_kovaweb_1216_fix2 [인증 고침 A4] (비서실장님 코드 검토): kovaweb is bound at the KovaLink listener's address (its
+      # guard needs access.address) and, when that bind failed, tried again every round at the same address - not only when the
+      # address changes; its own failure is told once per address, apart from the KovaLink listener's.
+      # KOVA: 웹 bind 실패면 주소가 그대로여도 다음 고리에 다시, 같은 주소 오류는 한 번만 알림.
+      if web_runner is not None and site is not None and web_site is None and access.address is not None:
+        try:
+          web_site = await _start_sock_site(web_runner, access.address, web_port, context)
+          last_web_error_address = None
+        except (OSError, AttributeError):
+          if access.address != last_web_error_address:
+            on_bind_error()
+            last_web_error_address = access.address
       try:
-        await asyncio.wait_for(stop.wait(), timeout=2)
+        await asyncio.wait_for(stop.wait(), timeout=WATCH_SECONDS)
       except TimeoutError:
         pass
   finally:
