@@ -42,11 +42,13 @@ taskset = 'taskset -c 0-7 ' if arch == 'comma_arm64' else ''
 
 def compile_model(onnx_path, pkl_path):
   onnx_path, target_pkl_path = File(onnx_path).abspath, File(pkl_path).abspath
-  cmd = (f'{tg_flags} {mac_brew_string} {taskset}python3 "{compiler}/compile_onnx.py" '
+  boot_assets = File('#tools/ensure_boot_assets.py').abspath
+  cmd = (f'python3 "{boot_assets}" --verify-model "{onnx_path}" && '
+         f'{tg_flags} {mac_brew_string} {taskset}python3 "{compiler}/compile_onnx.py" '
          f'"{onnx_path}" "{target_pkl_path}" --out-of-band --benchmark-runs 1')
   lenv.Command(
     target_pkl_path,
-    tinygrad_files + [onnx_path, Value(cmd)],
+    tinygrad_files + [onnx_path, boot_assets, File('#lfs.py'), Value(cmd)],
     Action(cmd, "  [ONNX] $TARGET"),
   )
 

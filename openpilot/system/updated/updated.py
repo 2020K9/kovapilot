@@ -275,6 +275,13 @@ def init_overlay() -> None:
   cloudlog.info(f"git diff output:\n{git_diff}")
 
 
+def ensure_boot_assets(cwd: str) -> None:
+  # Older targets and release trees with built assets may not ship the repair script.
+  script = os.path.join(cwd, "tools", "ensure_boot_assets.py")
+  if os.path.isfile(script):
+    run(["python3", script], cwd)
+
+
 def finalize_update() -> None:
   """Take the current OverlayFS merged view and finalize a copy outside of
   OverlayFS, ready to be swapped-in at BASEDIR. Copy using shutil.copytree"""
@@ -290,6 +297,7 @@ def finalize_update() -> None:
 
   run(["git", "reset", "--hard"], FINALIZED)
   run(["git", "submodule", "foreach", "--recursive", "git", "reset", "--hard"], FINALIZED)
+  ensure_boot_assets(FINALIZED)
 
   cloudlog.info("Starting git cleanup in finalized update")
   t = time.monotonic()
@@ -512,6 +520,7 @@ class Updater:
     if run(["git", "ls-files", ":(attr:filter=lfs)"], OVERLAY_MERGED):
       lfs = os.path.join(OVERLAY_MERGED, "tools/lfs.sh")
       run([lfs, "pull"] if os.path.isfile(lfs) else ["git", "lfs", "pull"], OVERLAY_MERGED)
+    ensure_boot_assets(OVERLAY_MERGED)
 
     # TODO: show agnos download progress
     if AGNOS:

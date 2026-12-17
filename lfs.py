@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 
 POINTER_VERSION = "https://git-lfs.github.com/spec/v1"
+FILTER_PROCESS = '"$(git rev-parse --git-common-dir)/lfs.py" filter-process'
 POINTER_RE = re.compile(rb"\Aversion " + POINTER_VERSION.encode() + rb"\noid sha256:([0-9a-f]{64})\nsize ([0-9]+)\n\Z")
 SOURCE_BUCKET = os.environ.get("OPENPILOT_LFS_BUCKET", "commaai/openpilot-lfs")
 CUSTOM_BUCKET = os.environ.get("KOVAPILOT_LFS_BUCKET")
@@ -82,7 +83,7 @@ def install():
     write_executable(hook, hook_script.encode())
   # TODO: Remove legacy worktree filter cleanup once migration from stock Git LFS is no longer supported.
   git("config", "--worktree", "--remove-section", "filter.lfs", check=False)
-  git("config", "--local", "filter.lfs.process", '"$(git rev-parse --git-common-dir)/lfs.py" filter-process')
+  git("config", "--local", "filter.lfs.process", FILTER_PROCESS)
   # a client that can't run fails git rather than committing raw files; failed downloads still leave the pointer
   git("config", "--local", "filter.lfs.required", "true")
 
@@ -234,10 +235,10 @@ def download_http(oid, size, path):
   raise RuntimeError(f"LFS object {oid} was not found in: {', '.join(missing)}")
 
 
-def download_one(oid, size):
+def download_one(oid, size, verify_cached=False):
   dst = object_path(oid)
   with object_lock(oid):
-    if valid(dst, size):
+    if valid(dst, size) and (not verify_cached or (not dst.is_symlink() and hash_file(dst) == oid)):
       dst.touch()
       return dst
     dst.parent.mkdir(parents=True, exist_ok=True)

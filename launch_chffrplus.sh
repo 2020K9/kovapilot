@@ -124,6 +124,24 @@ function launch {
 
   # hardware specific init
   if [ -f /AGNOS ]; then
+    # The installer can leave LFS pointers. Restore boot inputs before either the updater or SCons uses them.
+    local boot_asset_output
+    if [ -f "$DIR/tools/ensure_boot_assets.py" ]; then
+      echo "Checking KovaPilot boot assets"
+      if ! boot_asset_output="$(cd "$DIR" && python3 tools/ensure_boot_assets.py 2>&1)"; then
+        printf '%s\n' "$boot_asset_output"
+        if [ -f "$kova_link_dir/previous" ]; then
+          local asset_guard="$kova_link_dir/guard.py"
+          [ -f "$asset_guard" ] || asset_guard="$DIR/openpilot/kovapilot/gateway/link_switch.py"
+          if python3 "$asset_guard" rollback "$DIR" buildFailed; then
+            cd "$DIR" && exec "$DIR/launch_chffrplus.sh"
+          fi
+        fi
+        python3 -c 'import sys; from openpilot.common.text_window import TextWindow; window = TextWindow(sys.argv[1]); window.wait_for_exit()' "$boot_asset_output"
+        return 1
+      fi
+      [ -z "$boot_asset_output" ] || printf '%s\n' "$boot_asset_output"
+    fi
     agnos_init
   fi
 

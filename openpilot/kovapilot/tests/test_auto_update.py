@@ -227,6 +227,20 @@ def test_finalize_is_not_marked_ready_when_turned_off(r, monkeypatch):
   assert r.consistent.exists()
 
 
+def test_finalize_leaves_update_unready_when_boot_assets_fail(r, monkeypatch):
+  merged = r.tmp / "merged"
+  git(r.tmp, "clone", "-q", str(r.origin), str(merged))
+  script = merged / "tools" / "ensure_boot_assets.py"
+  script.parent.mkdir()
+  script.write_text("raise SystemExit('bad boot asset')\n")
+  monkeypatch.setattr(updated, "OVERLAY_MERGED", str(merged))
+  monkeypatch.setattr(updated, "_off_params", None)
+  with pytest.raises(subprocess.CalledProcessError, match="ensure_boot_assets.py"):
+    updated.finalize_update()
+  assert not r.consistent.exists()
+  assert script.exists()
+
+
 def test_the_wait_wakes_when_turned_on_or_off(monkeypatch):
   params = FakeParams()
   monkeypatch.setattr(updated, "_off_params", params)
