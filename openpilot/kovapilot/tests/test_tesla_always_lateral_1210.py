@@ -135,6 +135,25 @@ def test_other_tesla_platforms_unsupported():
   assert not always_on_lateral_supported(get_params(CAR.TESLA_MODEL_Y_HW45, fp))
 
 
+def test_gen2_can_receive_layout_does_not_enable_control_features():
+  from openpilot.kovapilot.config.setting_conditions import car_facts, longitudinal_state
+  from openpilot.kovapilot.lateral.auto_lane_change import tesla_auto_lane_change_supported
+  from openpilot.kovapilot.vehicle.stock_auto_cruise import stock_auto_cruise_available
+
+  fp = gen2_fingerprint()
+  for alpha_long in (False, True):
+    verified = get_params(CAR.TESLA_MODEL_Y_HW45, fp, alpha_long)
+    receive_only = get_params(CAR.TESLA_MODEL_Y_L, fp, alpha_long)
+    assert verified.kovaFlags == receive_only.kovaFlags
+    assert not verified.dashcamOnly and receive_only.dashcamOnly
+    assert [str(config.safetyModel) for config in receive_only.safetyConfigs] == ["noOutput"]
+    assert longitudinal_state(False, car_facts(verified)) == (True, alpha_long, True)
+    assert longitudinal_state(False, car_facts(receive_only)) == (False, False, None)
+    for supports in (always_on_lateral_supported, stock_auto_cruise_available, tesla_auto_lane_change_supported):
+      assert supports(verified)
+      assert not supports(receive_only)
+
+
 def test_flag_follows_the_setting():
   cp = get_params(CAR.TESLA_MODEL_Y_HW45, gen2_fingerprint())  # a CarParams builder, as card has
   kova_before = cp.kovaFlags
