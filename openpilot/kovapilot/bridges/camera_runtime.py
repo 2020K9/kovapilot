@@ -261,6 +261,7 @@ class CameraRuntime:
     # KOVA kova_limitshow_1215: the final target of the selected approach or hold cap (wheel m/s with the cap's trim; None: none or a
     # recovery ramp) - the comma screen number only, the cap as before. KOVA: 고른 상한의 최종 목표(콤마 화면 숫자만, 상한 그대로).
     self.cap_target_mps: float | None = None
+    self.cap_target_cluster_ratio: float | None = None
     # KOVA kova_limitexactimpl_1214: the set speed's ratio of this frame and, per event id, [first ratio, trim (None: not taken
     # again yet), session]
     self.cluster_ratio: float | None = None
@@ -274,6 +275,7 @@ class CameraRuntime:
     self.motion.clear()
     self.cap_decel_mps2 = None
     self.cap_recovery = False
+    self.cap_target_mps = self.cap_target_cluster_ratio = None
     self.event_ratios.clear()
 
   def _record_motion(self, now_ns: int, ego_mps: float) -> None:
@@ -363,16 +365,22 @@ class CameraRuntime:
              if plan.last_cap_mps == cap_mps and self.event_ratios.get(event_id, (None, None))[1] is not None]
     return min(trims, default=1.0)
 
-  def _cap_target(self, cap_mps: float) -> float | None:
-    """KOVA kova_limitshow_1215: the target of the approach or hold giving this cap (the lowest when several give it) with the cap's
-    trim (_trim): the speed that cap comes down to and holds, as the cap of the hold."""
-    targets = [plan.target_mps for plan in self.policy.approaches.values() if plan.last_cap_mps == cap_mps]
-    return min(targets) * self._trim(cap_mps) if targets else None
+  def _cap_target(self, cap_mps: float) -> tuple[float | None, float | None]:
+    """Pair the final wheel target with the ratio used to convert that target from cluster units."""
+    targets = [(plan.target_mps, event_id) for event_id, plan in self.policy.approaches.items() if plan.last_cap_mps == cap_mps]
+    if not targets:
+      return None, None
+    target = min(speed for speed, _ in targets)
+    trim = self._trim(cap_mps)
+    # A tied wheel target can come from different displayed limits. Only use an agreed conversion.
+    ratios = {self.event_ratios.get(event_id, (None,))[0] for speed, event_id in targets if speed == target}
+    ratio = ratios.pop() if len(ratios) == 1 else None
+    return target * trim, ratio * trim if ratio is not None else None
 
   def speed_cap(self, now_ns: int, ego_mps: float, cruise_mps: float | None) -> float | None:
     self.cap_decel_mps2 = None
     self.cap_recovery = False
-    self.cap_target_mps = None  # KOVA kova_limitshow_1215
+    self.cap_target_mps = self.cap_target_cluster_ratio = None
     if self.saturated or cruise_mps is None or not isfinite(ego_mps) or ego_mps < 0:
       self.motion.clear()
       self.policy.approaches.clear()
@@ -388,7 +396,7 @@ class CameraRuntime:
     if candidate == "camera":
       # KOVA kova_camdecelfix_1207: the deceleration that approach was planned with (a hurried one plans more than its source's)
       self.cap_decel_mps2 = self.policy.approach_decel(source, selected["speed_mps"])
-      self.cap_target_mps = self._cap_target(selected["speed_mps"])  # KOVA kova_limitshow_1215: 콤마 화면 숫자만
+      self.cap_target_mps, self.cap_target_cluster_ratio = self._cap_target(selected["speed_mps"])
     self.cap_recovery = candidate == "camera_recovery"
     # KOVA kova_limitexactimpl_1214: an approach or hold cap with its event's trim (recovery ramps as they are)
     return selected["speed_mps"] * (self._trim(selected["speed_mps"]) if candidate == "camera" else 1.0)

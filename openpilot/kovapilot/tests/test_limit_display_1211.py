@@ -16,15 +16,23 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from opendbc.can import CANParser
+from opendbc.car import Bus
 from opendbc.car.structs import car
+from opendbc.car.volkswagen import mebutils
+from opendbc.car.volkswagen.carcontroller import CarController
+from opendbc.car.volkswagen.interface import CarInterface
+from opendbc.car.volkswagen.values import CAR, DBC
 from openpilot.cereal import custom, log
 from openpilot.common.constants import CV
 from openpilot.kovapilot.display import limit_hud
+from openpilot.kovapilot.gateway.navigation_status import limit_fields
 from openpilot.kovapilot.longitudinal import limit_display as ld
 from openpilot.kovapilot.longitudinal.road_limit_sync import ON
 from openpilot.kovapilot.longitudinal.stopped_scc_lead import SCC_TRACK_ID
 from openpilot.kovapilot.tests.test_camera_runtime import planner_inputs
 from openpilot.kovapilot.tests.test_free_road_raise import set_model
+from openpilot.kovapilot.tests.test_vw_meb_cluster import fields, plan
 from openpilot.selfdrive.controls.lib import longitudinal_planner as lp
 from openpilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlanner
 
@@ -188,6 +196,87 @@ def test_hyundai_road_limit_needs_the_sync_state():
   display.publish(subscribe=False)
   display.update({"carState": inputs()["carState"]}, followed=False, source=None, recovery=False, caps={}, v_cruise=25.0)
   assert (display.kph, display.reason) == (0, ld.NONE)  # inputs without carControl or log times: no road limit, no error
+
+
+def assert_shared_limit(published, expected, reason):
+  assert published == (expected, reason)
+  state = ui(*published)
+  assert limit_hud.LimitHud().shown(state) == (str(expected), reason)
+  assert limit_fields(state.sm["kovaLongitudinalPlan"]) == {"speedLimitKph": expected}
+  _, camera, kind, road, lead = fields(plan(reason, expected))
+  hud = SimpleNamespace(naviSpeedLimit=camera, naviEventType=kind, naviEventSpeed=road, leadLimiting=lead)
+  banner, sign_mps, _, _ = mebutils.MebClusterEvents().update(hud, mebutils.ACC_HUD_ACTIVE, False)
+  assert banner == (4 if reason == ld.CAMERA else 5)
+  assert sign_mps * CV.MS_TO_KPH == pytest.approx(expected)
+  if expected in (60, 70, 80):
+    assert mebutils.map_speed_to_acc_tempolimit(sign_mps) == {60: 13, 70: 15, 80: 17}[expected]
+
+
+@pytest.mark.parametrize("limit", [60, 70, 80])
+@pytest.mark.parametrize("reason", [ld.CAMERA, ld.ROAD_LIMIT])
+def test_vw_meb_limit_changes_only_the_display_frame(limit, reason):
+  platform = CAR.VOLKSWAGEN_ID4_MK1
+  cp = CarInterface.get_non_essential_params(platform)
+  cp.openpilotLongitudinalControl = True
+
+  def send(kph):
+    controller = CarController(DBC[platform], cp)
+    _, camera, kind, road, lead = fields(plan(reason, kph))
+    cc = car.CarControl.new_message(enabled=True, latActive=True, longActive=True,
+                                    actuators={"accel": -0.8, "curvature": 0.002, "longControlState": "pid"},
+                                    hudControl={"setSpeed": 100 * K, "naviSpeedLimit": camera, "naviEventType": kind,
+                                                "naviEventSpeed": road, "leadLimiting": lead, "leadDistanceBars": 2})
+    out = car.CarState.new_message(vEgo=22.0, vEgoRaw=22.0, cruiseState={"available": True})
+    cs = SimpleNamespace(out=out, curvature_meas=0.0, ldw_stock_values={}, gra_stock_values={"COUNTER": 0},
+                         ea_hud_stock_values={}, acc_type=1, esp_hold_confirmation=False,
+                         long_control_inhibit=False, travel_assist_available=False)
+    return controller.update(cc.as_reader(), cs, 0)
+
+  before, old_can = send(limit - 1)
+  after, new_can = send(limit)
+  assert before.to_dict() == after.to_dict()
+  acc_hud_addr = 0x300  # ACC_19
+  assert [m for m in old_can if m[0] != acc_hud_addr] == [m for m in new_can if m[0] != acc_hud_addr]
+  assert any(m[0] != acc_hud_addr for m in new_can)
+  old_hud, = [m for m in old_can if m[0] == acc_hud_addr]
+  new_hud, = [m for m in new_can if m[0] == acc_hud_addr]
+  assert old_hud != new_hud
+  parser = CANParser(DBC[platform][Bus.pt], [("ACC_19", 0)], new_hud[2])
+  parser.update([(1, [new_hud])])
+  assert parser.vl["ACC_19"]["ACC_Tempolimit"] == {60: 13, 70: 15, 80: 17}[limit]
+  old_parser = CANParser(DBC[platform][Bus.pt], [("ACC_19", 0)], old_hud[2])
+  old_parser.update([(1, [old_hud])])
+  assert parser.vl["ACC_19"]["ACC_Wunschgeschw_02"] > 0
+  display_fields = {"ACC_Tempolimit", "ACC_Event_Wunschgeschw", "CHECKSUM"}
+  assert {name: value for name, value in parser.vl["ACC_19"].items() if name not in display_fields} == {
+    name: value for name, value in old_parser.vl["ACC_19"].items() if name not in display_fields
+  }
+
+
+@pytest.mark.parametrize("limit", [60, 70, 80])
+def test_shared_road_limit_follows_a_stable_one_kph_change(limit):
+  steps = [(100, True, True)] + [(limit - 1, True, True)] * 12
+  steps += [(limit, True, True)] * 10 + [(limit - 1, True, True)] * 10
+  steps += [(limit, True, False)] * 40
+  rows = hyundai_drive(steps)
+  assert_shared_limit(rows[12], limit - 1, ld.ROAD_LIMIT)
+  assert rows[13:22] == [(limit - 1, ld.ROAD_LIMIT)] * 9
+  assert_shared_limit(rows[22], limit, ld.ROAD_LIMIT)
+  assert_shared_limit(rows[32], limit - 1, ld.ROAD_LIMIT)
+  assert rows[-1] == (0, ld.NONE)
+
+
+@pytest.mark.parametrize("limit", [60, 70, 80])
+def test_shared_camera_target_uses_event_ratio_without_changing_plan(limit):
+  cap = limit * .97 * K
+  cfg = inputs(v_cruise_kph=98, cluster_kph=100)
+  caps = {"camera_speed_cap": cap, "camera_eligible": True}
+  steps = [caps | {"limit_targets": {"camera": cap, "camera_cluster_ratio": .97}}] * 20
+  assert_shared_limit(shown(HYUNDAI, steps, sm=cfg)[-1], limit, ld.CAMERA)
+  assert (cfg["carState"].vCruise, cfg["carState"].vCruiseCluster) == (98, 100)
+  baseline = plan_rows(HYUNDAI, [caps | {"limit_targets": {"camera": cap}}] * 20,
+                       inputs(v_cruise_kph=98, cluster_kph=100), base=False)
+  assert plan_rows(HYUNDAI, steps, inputs(v_cruise_kph=98, cluster_kph=100), base=False) == baseline
 
 
 # ---- nothing --------------------------------------------------------------------------------------------------------------------

@@ -55,6 +55,7 @@ def limit_targets(camera, bump, curve, nav_turn) -> dict:
   KOVA kova_limitshow2_1215 3B: and "climbing", the curve or turn cap sources climbing back after it (CurveLimiter.climbing)."""
   limiters = {"curve": getattr(curve, "limiter", None), "nav_turn": getattr(nav_turn, "limiter", None)}
   return {"camera": getattr(camera, "cap_target_mps", None), "bump": getattr(bump, "cap_target_mps", None),
+          "camera_cluster_ratio": getattr(camera, "cap_target_cluster_ratio", None),
           **{source: getattr(limiter, "target_mps", None) for source, limiter in limiters.items()},
           "climbing": tuple(source for source, limiter in limiters.items() if getattr(limiter, "climbing", False) is True)}
 
@@ -66,6 +67,7 @@ class LimitDisplay:
     self.follow: RoadLimitFollow | None = None  # the set speed path: kovaRoadLimitSync, subscribed with the first publish
     # shown; the cap reason of the last frame (a cap followed on keeps it); the change and end timers
     self.kph, self.reason, self.cap_reason, self.change_s, self.end_s = 0, NONE, NONE, 0.0, 0.0
+    self.pending_kph = None
     # the set speed path: the driver's number the sync lowered from; set number, engaged, follows of the last frame
     self.driver_kph, self.prev = None, None
     self.stay = None  # B: (the wheel number, the reason, frames, the sum of the cluster numbers) of the cap staying
@@ -104,6 +106,7 @@ class LimitDisplay:
     speed_cap_source, speed_cap_recovery), caps = the caps it was given by source (m/s), v_cruise = its set speed (m/s),
     targets = their final targets by source (m/s, limit_targets; None or none for that source: the cap itself, as before)."""
     candidate, stay_kph = None, None
+    track_single_step = False
     if self.enabled:
       # KOVA kova_limitshow2_1215 3B: a curve or turn cap climbing back as a recovery ramp. KOVA: 다시 오르는 커브·회전 = 되돌림처럼.
       climbing = source in (targets or {}).get("climbing", ())
@@ -111,16 +114,20 @@ class LimitDisplay:
       cap_kph, set_kph = (caps.get(source) or 0.0) * CV.MS_TO_KPH, v_cruise * CV.MS_TO_KPH
       # KOVA kova_limitshow_1215: the number = the cap's final target, never over the cap. KOVA: 숫자 = 최종 목표(상한 위로 0).
       target = (targets or {}).get(source)
+      target_ratio = (targets or {}).get("camera_cluster_ratio") if reason == CAMERA else None
       final_kph = min(target * CV.MS_TO_KPH, cap_kph) if target is not None and isfinite(target) and target > 0 else cap_kph
       if reason in CLUSTER_REASONS:
-        stay_kph = min(cap_kph, set_kph)  # B: the planner's own (wheel) number; the ratio's wobble keeps a stay
+        if target_ratio is None:
+          stay_kph = min(cap_kph, set_kph)  # The wheel number stays steady even if the live ratio moves.
         try:
           ratio = set_speed_ratio(sm['carState']) or 1.0
         except (AttributeError, KeyError, TypeError):  # inputs without carState (tests, tools): as before
           ratio = 1.0
-        cap_kph, set_kph, final_kph = cap_kph / ratio, set_kph / ratio, final_kph / ratio
+        cap_kph, set_kph = cap_kph / ratio, set_kph / ratio
+        final_kph /= target_ratio or ratio
       if reason != NONE and isfinite(cap_kph) and cap_kph > 0 and (reason == self.cap_reason or cap_kph < set_kph - OFF_KPH):
         candidate = (min(final_kph, set_kph), reason)
+        track_single_step = target_ratio is not None
       self.cap_reason = candidate[1] if candidate else NONE
       try:
         road = self.road_limit(sm)
@@ -128,18 +135,28 @@ class LimitDisplay:
         road = None
       if candidate is None and road is not None and v_cruise > 0:
         candidate = (road, ROAD_LIMIT)
-    self._show(candidate, stay_kph if candidate is not None and candidate[1] in CLUSTER_REASONS else None)
+        track_single_step = True
+    self._show(candidate, stay_kph if candidate is not None and candidate[1] in CLUSTER_REASONS else None,
+               track_single_step=track_single_step)
 
-  def _show(self, candidate: tuple[float, int] | None, stay_kph: float | None = None) -> None:
+  def _show(self, candidate: tuple[float, int] | None, stay_kph: float | None = None, *, track_single_step: bool = False) -> None:
     if candidate is None:
       self.stay = None
+      self.pending_kph = None
       self.change_s, self.end_s = 0.0, (self.end_s + self.dt if self.reason != NONE else 0.0)
       if self.end_s >= END_HOLD_S - 1e-6:
         self.kph, self.reason, self.end_s = 0, NONE, 0.0
       return
     kph, reason, self.end_s = min(max(int(candidate[0] + 0.5), 0), 255), candidate[1], 0.0
-    # another reason at once; the same one with a number more than OFF_KPH off for CHANGE_S. KOVA: 까닭 바뀜 바로 · 숫자 0.5초.
-    self.change_s = self.change_s + self.dt if reason == self.reason and abs(kph - self.kph) > OFF_KPH else 0.0
+    # Stable camera targets and an applied road-limit set speed can legitimately change by one km/h.
+    delta = abs(kph - self.kph)
+    if reason != self.reason or not (delta > OFF_KPH or (track_single_step and delta == 1)):
+      self.change_s = 0.0
+    elif delta == 1 and kph != self.pending_kph:
+      self.change_s = self.dt
+    else:
+      self.change_s += self.dt
+    self.pending_kph = kph
     if reason != self.reason or self.change_s >= CHANGE_S - 1e-6:
       self.kph, self.reason, self.change_s = kph, reason, 0.0
     # B: the same camera / bump cap STAY_KPH steady for CHANGE_S: the stay's mean cluster number when more than EXACT_KPH off.

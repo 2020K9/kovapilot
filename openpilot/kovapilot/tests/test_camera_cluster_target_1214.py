@@ -153,6 +153,25 @@ def test_taken_again_once_near_the_target_only_lower():
   assert cap_at(drive(runtime(1), set_kph=75.0, target_kph=60, d0_m=600.0, ratio=higher), 50.0) == pytest.approx(60 * KPH * 0.950, rel=1e-6)
 
 
+@pytest.mark.parametrize("limit", [60, 70, 80])
+def test_camera_passes_its_trimmed_conversion_to_the_shared_display(limit):
+  rt = runtime(1)
+
+  def ratio(frame, v):
+    if rt.event_ratios.get("section-1", (None, None))[1] is not None:
+      return .98
+    return .98 if v is None or v / KPH > limit + 1 else .97
+
+  rows = drive(rt, set_kph=100, target_kph=limit, d0_m=0.0, ratio=ratio, event_id="section-1", section=True, seconds=40)
+  target = limit * KPH * .97
+  assert rows[-1][3] == pytest.approx(target)
+  targets = ld.limit_targets(rt, None, None, None)
+  assert targets["camera"] == pytest.approx(target)
+  assert targets["camera_cluster_ratio"] == pytest.approx(.97)
+  rt.invalidate()
+  assert ld.limit_targets(rt, None, None, None)["camera_cluster_ratio"] is None
+
+
 @pytest.mark.parametrize("case", [{"target_kph": 60, "d0_m": 600.0},
                                   {"target_kph": 110, "d0_m": 0.0, "event_id": "section-1", "section": True}])
 def test_ratio_1_or_none_as_before_bit_for_bit(case):
