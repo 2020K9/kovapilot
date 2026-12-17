@@ -834,3 +834,5 @@ msgstr[0] "{}분 전"
 msgid "✓ SUBSCRIBED"
 msgstr "✓ 구독됨"
 
+msgid "Owner registration code"
+msgstr "소유자 등록 코드"
