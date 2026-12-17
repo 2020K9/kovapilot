@@ -1,6 +1,7 @@
 """kova_cpu50impl_1202: UI 20 frames onroad at nice 19, radar decoding in radartracksd, core placement (janpoo 12/02 21:50)."""
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 from opendbc.car.structs import car
 import openpilot.cereal.messaging as messaging
@@ -91,6 +92,26 @@ def test_radar_tracks_step_like_card(monkeypatch):
   assert [s for s, _ in pm.sent] == ["radarTracks", "radarTracks"]
   assert pm.sent[0][1].valid and not pm.sent[1][1].valid
   assert pm.sent[0][1].radarTracks.points[0].dRel == 12.5
+
+
+def test_radar_observer_failure_leaves_the_existing_publisher_running(monkeypatch):
+  raw = [can_list_to_can_capnp([(0x3A5, bytes(24), 1)])]
+  monkeypatch.setattr(messaging, "drain_sock_raw", lambda *args, **kwargs: raw)
+  monkeypatch.setattr(radartracksd.cloudlog, "exception", lambda _: None)
+  pm = FakePM()
+  results = [car.RadarData.new_message(), car.RadarData.new_message()]
+  radar = radartracksd.RadarTracks(car.CarParams.new_message(), RI=FakeRI(results), can_sock=object(), pm=pm)
+
+  def fail(packets):
+    assert packets == radar.RI.calls[0]
+    assert len(pm.sent) == 1
+    raise RuntimeError("diagnostic failure")
+
+  radar.observer = SimpleNamespace(step=fail)
+  assert radar.step() is results[0]
+  assert radar.observer is None
+  assert radar.step() is results[1]
+  assert [service for service, _ in pm.sent] == ["radarTracks", "radarTracks"]
 
 
 def test_card_decodes_radar_only_when_told():

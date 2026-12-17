@@ -7,6 +7,7 @@ the car's RadarInterface made from CarParams, publish radarTracks when it return
 card keeps the radar only for a passive (dashcam) car: card replaced that car's safety configs in CarParams, and the radar
 bus is chosen from them (radar_in_card).
 """
+import os
 import time
 
 import openpilot.cereal.messaging as messaging
@@ -77,12 +78,20 @@ class RadarTracks:
     # KOVA kova_cpuopt4_1207 (janpoo 12/07 10:17:31): only the frames of the radar parsers' buses are decoded (radar_buses);
     # without a parser (no radar) the whole list as before
     self.buses = radar_buses(self.RI)
+    self.observer = None
 
   def step(self):
     can_strs = messaging.drain_sock_raw(self.can_sock, wait_for_one=True)
-    RD = self.RI.update(can_capnp_to_list(can_strs) if self.buses is None else can_list_on_buses(can_strs, self.buses))
+    packets = can_capnp_to_list(can_strs) if self.buses is None else can_list_on_buses(can_strs, self.buses)
+    RD = self.RI.update(packets)
     if RD is not None:
       publish_radar_tracks(self.pm, RD)
+    if self.observer is not None:
+      try:
+        self.observer.step(packets)
+      except Exception:
+        self.observer = None
+        cloudlog.exception("radartracksd: disabled Group 2 observer")
     return RD
 
 
@@ -97,6 +106,12 @@ def main() -> None:
       time.sleep(10.)
 
   radar = RadarTracks(CP)
+  if os.environ.get("KOVA_RADAR_GROUP2_SHADOW") == "1" and radar.buses is None:
+    try:
+      from openpilot.kovapilot.vehicle.front_radar_shadow import Group2Shadow
+      radar.observer = Group2Shadow.create(CP)
+    except Exception:
+      cloudlog.exception("radartracksd: could not start Group 2 observer")
   cloudlog.event("radartracksd_started", can_backend=can_native.BACKEND)
   while True:
     radar.step()
