@@ -25,6 +25,7 @@ and runs it. modeld then never opens the eGPU and never runs tinygrad for the bi
   a reaper thread (made with the child, before realtime) waits for it, so no zombie;
 - the child ends itself when modeld is gone (its socket closes or its parent pid changes);
 - a child that is still alive from a modeld before (PIDFILE: its pid and start time) means no new one: the small model this start.
+kova_logfix_1218: its lines (and the child's) go through log_lines.write - never raising, no field of a fixed name.
 KOVA: 켜면 큰 모델은 modeld 가 띄운 자식(새 파이썬)에서 만들고 돌림 — 부모는 eGPU 를 안 열고, 장마다 카메라 두 장을 이름 없는 공유 메모리에
 베끼고 신호 → 0.100초 안 답, 늦거나 죽으면 지금 '큰 모델 실패' 길로 작은 모델. 기억칸 여분도 자식 안. 자식은 부모가 죽으면 스스로 끝남.
 """
@@ -44,6 +45,7 @@ from collections.abc import Callable
 import numpy as np
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.kovapilot.models import log_lines
 
 WORKER_MODULE = "openpilot.kovapilot.models.big_model_worker"
 FRAME_WAIT_S = 0.100  # janpoo D2 A: a frame's answer at most this late, else the big model failed (the stock fallback)
@@ -67,8 +69,8 @@ _DEAD = "the big model process ended"
 
 
 def _log(phase: str, **fields) -> None:
-  # error: logmessaged keeps it in the qlog too (errorLogMessage), as small_first's lines
-  cloudlog.event("kova_bigproc", phase=phase, side="modeld", error=True, **fields)
+  # error: logmessaged keeps it in the qlog too (errorLogMessage), as small_first's lines; kova_logfix_1218: never raises (log_lines)
+  log_lines.write(cloudlog, "kova_bigproc", phase, fields, side="modeld", error=True)
 
 
 def factory_spec(factory) -> str | None:

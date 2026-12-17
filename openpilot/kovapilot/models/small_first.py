@@ -42,6 +42,9 @@ tinygrad for it any more and never open the eGPU; the pre-runs are judged on the
 the round trip modeld sees (the frame copy, the signal, the child's run, the answer) still logged; from the hand-over the child
 takes modeld's core and priority; when modeld leaves the big model (a failure before or after the hand-over) the child is ended and no
 new one starts in this start.
+kova_logfix_1218 (the car 12/18 07:53, 2a5368a15: the pre-run line's own field 'error' made cloudlog.event raise TypeError, the
+watcher took it for a failure - watch_failed - and the big model was ended): the lines go through log_lines.write, which never
+raises (a field of a fixed name renamed, a short line when the whole one fails); the pre-run's exception name is run_error.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -51,6 +54,8 @@ KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 �
 kova_smallthread_1217: 큰 모델 실·지켜보는 실은 tinygrad 표시(ContextVar 값)를 실마다 따로 — 차 12/17 19:36 'usage of device CPU disallowed'.
 kova_carrotproc_1217: 큰 모델은 modeld 가 띄운 자식 프로세스에서(BIG_PROCESS) — 부모는 eGPU 를 안 열고, 가짜 입력 시험은 자식 안 실행 시간으로
 판정(kova_carrotfinal_1218, 부모가 본 왕복은 줄에 그대로), 넘길 때 자식이 modeld 자리(7번·FIFO 54)로, 큰 모델을 놓으면 자식 끝냄(그 시동 다시 안 띄움).
+kova_logfix_1218: 기록 줄은 log_lines.write 로(어떤 경우에도 예외 안 던짐) — 차 12/18 07:53 가짜 입력 줄의 'error' 칸이 고정 칸과 겹쳐 watch_failed.
+가짜 입력 예외 이름 칸 = run_error.
 """
 import math
 import threading
@@ -60,6 +65,7 @@ from collections.abc import Callable
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
+from openpilot.kovapilot.models import log_lines
 from openpilot.kovapilot.models.tinygrad_threads import own_flags
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
 
@@ -174,8 +180,9 @@ def joined(value: float, delta: float, n: int, frames: int) -> float:
 
 
 def _cloudlog_line(phase: str, fields: dict) -> None:
-  # error: logmessaged keeps it in the qlog too (errorLogMessage); modelV2 itself is not in the qlog
-  cloudlog.event("kova_smallfirst", phase=phase, error=True, **fields)
+  # error: logmessaged keeps it in the qlog too (errorLogMessage); modelV2 itself is not in the qlog. kova_logfix_1218: never raises
+  # (log_lines.write) - a log line is never a failure of the big model
+  log_lines.write(cloudlog, "kova_smallfirst", phase, fields, error=True)
 
 
 def _round(value):
@@ -323,7 +330,8 @@ class SmallFirst:
       if child:
         child_ms.append(None if model.last_child_s is None else round(model.last_child_s * 1e3, 1))
         answer_ms.append(None if model.last_answer_s is None else round(model.last_answer_s * 1e3, 1))
-    fields = {"ms": [round(s * 1e3, 1) for s in seconds], "error": error, "ok": pre_run_ok(seconds, error),
+    # kova_logfix_1218: the exception's name is run_error ('error' is the line's own: cloudlog.event raised on it, the car 12/18 07:53)
+    fields = {"ms": [round(s * 1e3, 1) for s in seconds], "run_error": error, "ok": pre_run_ok(seconds, error),
               "max_ms": PRE_RUN_MAX_S * 1e3, "checked": PRE_RUN_CHECKED}
     if child:
       fields["child_ms"] = child_ms  # the child's own run

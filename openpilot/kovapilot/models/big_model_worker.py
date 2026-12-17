@@ -10,7 +10,8 @@
    saved after a good frame), CHECK / RESTORE_DESIRE (the NaN frame, StateBackup.check / restore_desire), RT (the frame core and
    priority, its main thread only), STOP.
 Its lines: cloudlog 'kova_bigproc' (side 'child'): start, loaded, backup, rt, late (a frame over LATE_S: the first, then once a
-minute with the counts), stop, failed / died with the reason.
+minute with the counts), stop, failed (step, why) / died with the reason - kova_logfix_1218: through log_lines.write (never raising;
+the failure's text is why: 'error' is the line's own, so cloudlog.event raised on it and the line was lost).
 KOVA: 큰 모델 자식 프로세스 몸 — modeld 가 띄움. 불러오기·데우기·장마다 실행·NaN 기억칸·SMU 읽기, 부모가 사라지면 곧바로 끝.
 """
 import argparse
@@ -35,7 +36,8 @@ LATE_LOG_S = 60.  # the late line at most this often after the first
 def _log(phase: str, **fields) -> None:
   try:
     from openpilot.common.swaglog import cloudlog
-    cloudlog.event("kova_bigproc", phase=phase, side="child", error=True, **fields)
+    from openpilot.kovapilot.models import log_lines
+    log_lines.write(cloudlog, "kova_bigproc", phase, fields, side="child", error=True)
   except Exception:
     pass
 
@@ -120,7 +122,7 @@ class Worker:
         raise RuntimeError(f"frame size {self.model.frame_copy_size} != {self.args.fsz}")
     except Exception as e:
       text = f"{type(e).__name__}: {e}"
-      _log("failed", step="build", error=text, tb=traceback.format_exc(limit=8))
+      _log("failed", step="build", why=text, tb=traceback.format_exc(limit=8))
       self.reply("LOADED", 0, "ERROR", time.monotonic() - t0, 0, {"error": text})
       return False
     info = {"vision_input_names": list(getattr(self.model, "vision_input_names", ("img", "big_img"))),
@@ -174,7 +176,7 @@ class Worker:
     extra = {"enq": state["enq"], "smu": state["smu"], "saves": self.saves, "save_failed": self.save_failed}
     if error is not None:
       extra["error"] = error
-      _log("failed", step="run", seq=seq, error=error)
+      _log("failed", step="run", seq=seq, why=error)
     self.reply("RUN", seq, status, dt, nbytes, extra)
     self._count(dt)
     if status == "OK" and self.backup is not None and self.save_failed is None:
@@ -183,7 +185,7 @@ class Worker:
         self.saves += 1
       except Exception as e:
         self.save_failed = type(e).__name__
-        _log("failed", step="save", error=f"{type(e).__name__}: {e}")
+        _log("failed", step="save", why=f"{type(e).__name__}: {e}")
 
   def _count(self, dt: float) -> None:
     self.frames_run += 1
@@ -220,7 +222,7 @@ class Worker:
       else:
         raise RuntimeError(f"unknown call {op}")
     except Exception as e:
-      _log("failed", step=op.lower(), error=f"{type(e).__name__}: {e}")
+      _log("failed", step=op.lower(), why=f"{type(e).__name__}: {e}")
       self.reply(op, seq, "ERROR", time.perf_counter() - t0, 0, {"error": f"{type(e).__name__}: {e}", "error_type": type(e).__name__})
       return
     self.reply(op, seq, "OK", time.perf_counter() - t0, 0, extra)
