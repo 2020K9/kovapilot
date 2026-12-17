@@ -317,7 +317,7 @@ def main(demo=False):
     if small_first.enabled:  # KOVA kova_smallfirst_1217: the small model before the big one starts loading
       model = small_model = kova_models.load_small(lambda: ModelState(cam_w, cam_h, False), modeld_pkl_path(False))
     kova_models.big_begin(modeld_pkl_path(True))  # KOVA
-    loader = threading.Thread(target=load_big, daemon=True)
+    loader = threading.Thread(target=small_first.thread_target(load_big), daemon=True)  # KOVA kova_smallthread_1217: on, own tinygrad flags
     loader.start()
     if not small_first.begin(loader, lambda: big_model, modeld_pkl_path(True)):  # KOVA kova_smallfirst_1217: on, no waiting here
       loader.join(BIG_MODEL_TIMEOUT)

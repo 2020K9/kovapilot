@@ -33,12 +33,16 @@ With the switch on (SMALL_MODEL_FIRST_KEY, under the labs switch, read once when
    model that does not load (or takes more than BIG_MODEL_TIMEOUT, or fails its pre-runs) leaves the small model running: one line,
    ChestnutLoading off, ChestnutActive untouched (no bigModelFailed: the big model never drove), no onroad cycle retry.
 Off (or no eGPU): SmallFirst says so (enabled False) and nothing here runs; modeld and selfdrived are as before.
+kova_smallthread_1217 (the car 12/17 19:36, switch on: modeld died 2.28 s after the small model started, 'usage of device CPU
+disallowed'): the big model loader and the watcher run with tinygrad flags of their own (tinygrad_threads.own_flags, copied from
+modeld's main thread when each thread is made); the frame loop keeps the shared ones as before.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
 넘김부터 2초 동안 모델 조향 곡률·목표 가속(정차 판단 포함) 이어 붙임(우리 덧곡률은 그 위에 지금처럼, 차선 변경 복귀는 그대로 덮어씀).
 넘긴 뒤 큰 모델 오류 = 지금 길. 큰 모델 실패·60초 넘음·시험 느림 = 작은 모델로 계속(bigModelFailed 0). 끄면 지금과 똑같음.
 넘김 조건·잇기는 이 파일 위 상수·함수 한 자리(carrot ⓐ~ⓓ·가속 잇기 각각 상수로 끔).
+kova_smallthread_1217: 큰 모델 실·지켜보는 실은 tinygrad 표시(ContextVar 값)를 실마다 따로 — 차 12/17 19:36 'usage of device CPU disallowed'.
 """
 import math
 import threading
@@ -48,6 +52,7 @@ from collections.abc import Callable
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
+from openpilot.kovapilot.models.tinygrad_threads import own_flags
 from openpilot.selfdrive.controls.lib.drive_helpers import should_stop
 
 SMALL_MODEL_FIRST_KEY = "labs.small_model_first"
@@ -204,6 +209,11 @@ class SmallFirst:
     return cls(bool(chestnut) and small_model_first_running(params), params=params, models=models, long_smooth_s=long_smooth_s,
                timeout=timeout)
 
+  def thread_target(self, fn: Callable) -> Callable:
+    """modeld's big model loader thread target (called where modeld makes the thread): on, fn with tinygrad flags of its own
+    (tinygrad_threads.own_flags, kova_smallthread_1217); off, fn itself. KOVA: 켜면 큰 모델 실의 tinygrad 표시를 따로."""
+    return own_flags(fn) if self.enabled else fn
+
   # ---- start-up --------------------------------------------------------------------------------------------------------
   def begin(self, loader: threading.Thread, get_big: Callable, path) -> bool:
     """modeld right after the stock big loader started: off False (modeld joins as before); on a watcher waits for it (no
@@ -212,7 +222,9 @@ class SmallFirst:
       return False
     self.t_big = self.clock()
     self.log_line("small_loaded", {"t_s": round(self.t_big - self.t0, 2)})
-    self.watcher = threading.Thread(target=self._watch, args=(loader, get_big, path), name="kova-smallfirst-watch", daemon=True)
+    # kova_smallthread_1217: its own tinygrad flags (its pre-runs compile and realize), copied here in modeld's main thread
+    self.watcher = threading.Thread(target=own_flags(self._watch), args=(loader, get_big, path), name="kova-smallfirst-watch",
+                                    daemon=True)
     self.watcher.start()
     return True
 
