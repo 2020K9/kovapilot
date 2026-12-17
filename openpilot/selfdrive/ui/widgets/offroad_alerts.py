@@ -262,6 +262,9 @@ class OffroadAlert(AbstractAlert):
   def _build_alerts(self):
     self.sorted_alerts = []
     for key, config in sorted(OFFROAD_ALERTS.items(), key=lambda x: x[1].get("severity", 0), reverse=True):
+      # KOVA: the owner registration code is only shown in the local top banner.
+      if key == "Offroad_KovaLinkPairing":
+        continue
       if key == "Offroad_Pairing":
         continue
       severity = config.get("severity", 0)

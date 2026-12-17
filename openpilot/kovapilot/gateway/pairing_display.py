@@ -1,4 +1,4 @@
-"""Local ignition-on display. Never send alert contents to telemetry or screen recordings."""
+"""Local owner-code banner on Home and at a verified stop. Never send alert contents to telemetry or screen recordings."""
 
 import re
 
@@ -28,7 +28,7 @@ class PairingDisplay:
     self.alert = None
 
   def visible(self, ui, now, recording):
-    if recording or not ui.started or not may_show(ui.sm, now):
+    if recording or (ui.started and not may_show(ui.sm, now)):
       self.alert = None
       return None
     if now >= self.next_read:
@@ -37,6 +37,8 @@ class PairingDisplay:
     alert = self.alert
     if not isinstance(alert, dict) or not isinstance(alert.get("deadlineNs"), int) or now >= alert["deadlineNs"]:
       return None
+    if not ui.started and not ui.params.get_bool("IsOffroad"):
+      return None  # An unstarted UI alone is not proof the vehicle is offroad.
     code = alert.get("extra")
     return code if isinstance(code, str) and re.fullmatch(r"[0-9]{6}", code) else None
 
@@ -46,7 +48,7 @@ class PairingDisplay:
     try:
       code = self.visible(ui, now, recording)
       if code is not None:
-        self._draw(code, stopped(ui.sm, now))
+        self._draw(code, not ui.started or stopped(ui.sm, now))
     except Exception as exc:
       # A broken optional overlay must not interrupt the UI loop. Never log the code or the renderer's exception text.
       self.alert = None
@@ -63,7 +65,8 @@ class PairingDisplay:
       return
     width = gui_app.width
     size = 38 if width < 1400 else 58
-    label = f"kovaweb: {code}"
+    from openpilot.system.ui.lib.multilang import tr
+    label = f"{tr('Owner registration code')}: {code}"
     # Match draw_text_ex's scale and fallback, without caching a credential or a hash of it.
     extent = rl.measure_text_ex(font_fallback(font), label, size * FONT_SCALE, 1).x  # noqa: TID251
     at = rl.Vector2((width - extent) / 2, 12)

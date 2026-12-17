@@ -342,6 +342,9 @@ class MiciOffroadAlerts(NavScroller):
 
     # Add regular alerts sorted by severity
     for key, config in sorted(OFFROAD_ALERTS.items(), key=lambda x: x[1].get("severity", 0), reverse=True):
+      # KOVA: the owner registration code is only shown in the local top banner.
+      if key == "Offroad_KovaLinkPairing":
+        continue
       severity = config.get("severity", 0)
       alert_data = AlertData(key=key, text="", severity=severity, icon=config.get("icon"))
       self.sorted_alerts.append(alert_data)
