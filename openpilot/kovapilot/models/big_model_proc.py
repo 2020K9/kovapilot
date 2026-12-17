@@ -107,9 +107,10 @@ def proc_start_time(pid: int) -> int | None:
     return None
 
 
-def previous_child_alive(path: str = PIDFILE) -> dict | None:
+def previous_child_alive(path: str | None = None) -> dict | None:
   """The child a modeld before left (PIDFILE) when that very process (the same start time) is still alive, else None (and the
   stale file goes)."""
+  path = path or PIDFILE
   try:
     with open(path) as f:
       rec = json.load(f)
@@ -130,10 +131,10 @@ def previous_child_alive(path: str = PIDFILE) -> dict | None:
 class BigProcess:
   """One child: started by start() from the thread that loads the big model, then wait_loaded() gives its proxy."""
 
-  def __init__(self, spec: str, cam_w: int, cam_h: int, *, pidfile: str = PIDFILE, log: Callable = _log,
+  def __init__(self, spec: str, cam_w: int, cam_h: int, *, pidfile: str | None = None, log: Callable | None = None,
                python: str | None = None, extra_env: dict | None = None):
     self.spec, self.cam_w, self.cam_h = spec, cam_w, cam_h
-    self.pidfile, self.log = pidfile, log
+    self.pidfile, self.log = pidfile or PIDFILE, log or _log  # read when made (not when this module was imported)
     self.python = python or sys.executable
     self.extra_env = dict(extra_env or {})
     self.fsz = frame_size(cam_w, cam_h)

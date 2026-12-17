@@ -269,6 +269,11 @@ def main(argv=None) -> int:
   # 1. the parent, then the loading scheduling (before any thread of this process: they all take it)
   if os.getppid() != args.parent:
     return 3
+  try:
+    from openpilot.common.swaglog import cloudlog
+    cloudlog.bind(daemon="kova_bigmodel")  # its lines apart from modeld's in the logs
+  except Exception:
+    pass
   got = {}
   if args.load_cores:
     try:

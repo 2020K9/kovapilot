@@ -338,6 +338,7 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   assert first.result is not None and first.result[2] is None, first.result
   proxy = first.result[0]
   assert hasattr(proxy, "kova_child") and first.proc is proxy.kova_child and isinstance(out["small_model"], fakes.FakeBig)
+  assert first.proc.pidfile == pidfile  # the module's PIDFILE as it is when the child is made
   pre = [f for p, f in got if p == "pre_run"][0]
   assert len(pre["ms"]) == 5 and len(pre["child_ms"]) == 5 and pre["ok"]
   assert all(c <= m for c, m in zip(pre["child_ms"], pre["ms"], strict=True))  # the child's run is inside the round trip
@@ -355,6 +356,29 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   pid, start = proxy.kova_pid, bmp.proc_start_time(proxy.kova_pid)
   assert first.pick(small, sm, None, 0.) is small and first.state == sf.DONE  # modeld's stock fallback put the small model back
   assert _gone(pid, start, 5.) and first.proc.stop_reason == "fell_back"
+
+
+# ---- the pre-runs with the child: judged on the round trip (K1-d) or, by one constant, until the answer ------------------------
+class _PreRunProxy:
+  kova_child = True
+
+  def __init__(self, wall_s, answer_s, child_s):
+    self.wall_s, self.last_answer_s, self.last_child_s = wall_s, answer_s, child_s
+
+  def warmup(self):
+    time.sleep(self.wall_s)
+
+
+@pytest.mark.parametrize("timing, ok", [("round_trip", False), ("answer", True), ("child", True)])
+def test_pre_run_timing(monkeypatch, timing, ok):
+  monkeypatch.setattr(sf, "PRE_RUN_TIMING", timing)
+  got = []
+  first = sf.SmallFirst(True, log_line=lambda phase, fields: got.append((phase, fields)))
+  seconds, error = first._pre_run(_PreRunProxy(0.06, 0.045, 0.044))  # this thread woke 15 ms after the answer
+  assert sf.pre_run_ok(seconds, error) is ok and error is None
+  line = got[0][1]
+  assert line["ok"] is ok and line["child_ms"] == [44.0] * 5 and line["answer_ms"] == [45.0] * 5 and all(m >= 60. for m in line["ms"])
+  assert ("judged" in line) is (timing != "round_trip")
 
 
 # ---- the stock ModelState on the CPU: the child's output is the in-process one, bitwise -----------------------------------------

@@ -80,6 +80,12 @@ PRE_RUN = True  # carrot (d): the big model run PRE_RUNS times on zeros once loa
 PRE_RUNS = 5
 PRE_RUN_CHECKED = 3
 PRE_RUN_MAX_S = 0.050  # one frame (the big model ran 41.6 ms a frame on average on 12/17 07:31, kova_readyslow_1217)
+# kova_carrotproc_1217 (K1-d): with the big model in its child process a pre-run is judged on the round trip this thread sees
+# ('round_trip': the frame copy, the signal, the child's run, the answer and this thread's wake-up); 'answer': until the child's
+# answer went (the same without this thread's wake-up - a frame after the hand-over is run by modeld's realtime thread); 'child':
+# the child's own run (what a frame takes in the child; the copy and the signal after the hand-over come on top).
+# KOVA: 가짜 입력 판정 시간 — 부모가 본 왕복(기본) / 자식 답이 나간 때까지 / 자식 안 실행
+PRE_RUN_TIMING = "round_trip"
 JOIN_SECONDS = 2.0  # the model curvature and acceleration joined over this (0: no join) / 이어 붙이는 초
 JOIN_ACCEL = True  # janpoo B (the parent 09:1x): the acceleration and shouldStop joined too / 목표 가속·정차 판단도 이어 붙임
 JOIN_ACCEL_DONE = 0.005  # m/s^2: the acceleration join ends once its part is under this after JOIN_SECONDS
@@ -318,6 +324,9 @@ class SmallFirst:
     if child:
       fields["child_ms"] = child_ms  # the child's own run
       fields["answer_ms"] = answer_ms  # until the child's answer went (the copy, the signal, the run, the answer: no wake-up here)
+      if PRE_RUN_TIMING in ("answer", "child"):
+        seconds = [9. if a is None else a / 1e3 for a in (answer_ms if PRE_RUN_TIMING == "answer" else child_ms)]
+        fields.update({"judged": PRE_RUN_TIMING, "ok": pre_run_ok(seconds, error)})
     self.log_line("pre_run", fields)
     return seconds, error
 
