@@ -94,6 +94,7 @@ def test_storage_initialization_saves_legacy_values_as_numbers_once():
     "engagement.lane_departure_haptic": 0,  # kova_ldwvib_1209: new key, default 0 (off)
     "steering.lane_change_one_touch_tap_off": 0,  # kova_adrvhold2_1209: new key, default 0 (off)
     "navigation.mobile_camera_slowdown": 0,  # kova_mobilecam_1215: new key, default 0 (off)
+    "labs.small_model_first": 0,  # KOVA kova_smallfirst_1217: new key, default 0 (off)
   }
   assert backend.value == {"schemaVersion": 1, "revision": 4, "values": values}
   assert all(type(value) is int for value in backend.value["values"].values())
@@ -161,6 +162,7 @@ def test_offroad_update_is_revisioned_and_persisted_synchronously():
       "engagement.lane_departure_haptic": 0,  # kova_ldwvib_1209: new key, default 0 (off)
       "steering.lane_change_one_touch_tap_off": 0,  # kova_adrvhold2_1209: new key, default 0 (off)
       "navigation.mobile_camera_slowdown": 0,  # kova_mobilecam_1215: new key, default 0 (off)
+      "labs.small_model_first": 0,  # KOVA kova_smallfirst_1217: new key, default 0 (off)
       # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired (always on, no setting)
     },
   }
@@ -313,7 +315,8 @@ def test_janpoo_comma_settings_need_no_write():
               "labs.enabled",  # kova_paramstree2_1208 (B): steering.stock_lfa_green (kova_lfagreen3_1208) retired
               "engagement.lane_departure_haptic",  # kova_ldwvib_1209: new key (0)
               "steering.lane_change_one_touch_tap_off",  # kova_adrvhold2_1209: new key (0); KOVA kova_adrvonly2_1210 '가': - 0x1EA switch
-              "navigation.mobile_camera_slowdown"}  # KOVA kova_mobilecam_1215: new key (0)
+              "navigation.mobile_camera_slowdown",  # KOVA kova_mobilecam_1215: new key (0)
+              "labs.small_model_first"}  # KOVA kova_smallfirst_1217: new key (0)
   # kova_paramstree2_1208: the stock MAIN/LFA sync and HDA road class retired too (always on): their saved values go in that write
   retired = {"navigation.road_speed_limit_profile", "steering.stock_hda_sync", "steering.stock_hda_road_override"}
   assert set(values) - retired | new_keys == {setting["key"] for setting in kova_params_settings(load_bundled_catalog())}
@@ -327,7 +330,8 @@ def test_janpoo_comma_settings_need_no_write():
                                     "labs.enabled": 0,
                                     "engagement.lane_departure_haptic": 0,  # kova_ldwvib_1209: new key (0)
                                     "steering.lane_change_one_touch_tap_off": 0,  # kova_adrvhold2_1209: new key (0); KOVA kova_adrvonly2_1210 '가'
-                                    "navigation.mobile_camera_slowdown": 0}  # KOVA kova_mobilecam_1215: new key (0)
+                                    "navigation.mobile_camera_slowdown": 0,  # KOVA kova_mobilecam_1215: new key (0)
+                                    "labs.small_model_first": 0}  # KOVA kova_smallfirst_1217: new key (0)
   writes = len(backend.put_calls)
   KovaParamsStore(backend).initialize_storage()
   assert len(backend.put_calls) == writes

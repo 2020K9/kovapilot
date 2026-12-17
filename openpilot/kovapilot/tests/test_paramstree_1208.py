@@ -70,7 +70,8 @@ TREE = {
   "power": [("power.auto_power_off_minutes", 100, None, None)],
   "software": [("software.auto_update", 100, None, None)],
   "labs": [("labs.enabled", 100, None, None), ("cruise.accelerator_sync_stock_shadow", 101, None, "labs.enabled"),
-           ("steering.lane_change_one_touch_tap_off", 102, None, "labs.enabled")],  # kova_adrvhold2_1209: new setting
+           ("steering.lane_change_one_touch_tap_off", 102, None, "labs.enabled"),  # kova_adrvhold2_1209: new setting
+           ("labs.small_model_first", 103, None, "labs.enabled")],  # KOVA kova_smallfirst_1217: new setting
 }
 # f562984aa kova_params.json, sha256 of json.dumps(definition, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 # KOVA kova_kovaweb_1216_move [시험 다시 쓰기 A] (janpoo 12/16 18:44:28 글 1582694898291703839 'kovaweb A'): the hands-off warning removal
@@ -106,7 +107,8 @@ def test_1_the_tree_and_the_lfa_settings_as_they_were():
   # kova_adrvhold2_1209: + the two labs switches (26). KOVA kova_adrvhold2_1209: 실험실 스위치 둘 더해 26.
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - the labs 0x1EA switch (25)
   # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26). KOVA: 이동식 카메라 감속 새 설정 하나 더해 26.
-  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 26
+  # KOVA kova_smallfirst_1217: + labs.small_model_first (27). KOVA: 작은 모델 먼저 새 설정 하나 더해 27.
+  assert sum(len(rows) for rows in TREE.values()) == len(CATALOG["settings"]) == 27
   # the new parents: the lane change speed under the lane change 1 or 2 (its conditions as before), the one-touch hold under the
   # automatic turn signal 2 (no value condition any more), the diagnostics under the labs switch (then its two conditions)
   speed = BY_KEY["cruise.lane_change_speed"]["dependencies"]

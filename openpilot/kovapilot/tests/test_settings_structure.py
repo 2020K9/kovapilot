@@ -57,6 +57,7 @@ KEY_TEXT = {
   "cruise.accelerator_sync_stock_shadow": {"openpilot/kovapilot/config/kova_params.py"},
   # kova_paramstree_1208: the labs switch (its constant LABS_ENABLED_KEY)
   "labs.enabled": {"openpilot/kovapilot/config/kova_params.py"},
+  "labs.small_model_first": {"openpilot/kovapilot/models/small_first.py"},  # KOVA kova_smallfirst_1217: the new key (its constant)
   "power.auto_power_off_minutes": {"openpilot/kovapilot/config/power_off_settings.py"},
   "cruise.openpilot_longitudinal": {"openpilot/kovapilot/gateway/native_longitudinal.py"},
   "software.auto_update": {"openpilot/kovapilot/gateway/auto_update.py"},
@@ -103,7 +104,8 @@ def test_t1_keys_are_unique_and_written_only_where_they_were():
   # kova_adrvhold2_1209: + steering.lane_change_one_touch_tap_off and steering.driver_blinker_adrv_hold (26)
   # KOVA kova_adrvonly2_1210 (proposed, janpoo 12/10 10:17 '가'): - steering.driver_blinker_adrv_hold (25)
   # KOVA kova_mobilecam_1215: + navigation.mobile_camera_slowdown (26)
-  assert len(KEYS) == len(set(KEYS)) == 26
+  # KOVA kova_smallfirst_1217: + labs.small_model_first (27)
+  assert len(KEYS) == len(set(KEYS)) == 27
   assert not set(KEYS) & RETIRED_KEYS and not set(KEYS) & set(RENAMED_KEYS)
   found = defaultdict(set)
   for path, text in _sources():
@@ -157,6 +159,7 @@ def _readers():
   from openpilot.kovapilot.vehicle.stock_hda_road import read_stock_hands_off_clear
   from openpilot.kovapilot.lateral.lane_departure_haptic import read_lane_departure_haptic  # kova_ldwvib_1209
   from openpilot.kovapilot.navigation.navcamd import read_mobile_camera  # kova_mobilecam_1215
+  from openpilot.kovapilot.models.small_first import read_small_model_first  # KOVA kova_smallfirst_1217
 
   def store(params):
     from openpilot.kovapilot.config.kova_params import ParamsKovaParamsBackend
@@ -189,6 +192,7 @@ def _readers():
     "navigation.speed_camera_profile": lambda p: camera_runtime.read_profile(p, "navigation.speed_camera_profile"),
     "navigation.speed_bump_profile": lambda p: camera_runtime.read_profile(p, "navigation.speed_bump_profile"),
     "navigation.mobile_camera_slowdown": read_mobile_camera,  # kova_mobilecam_1215
+    "labs.small_model_first": read_small_model_first,  # KOVA kova_smallfirst_1217: the new key
     "navigation.road_speed_limit_lower": stored(read_road_limit_sync),  # KOVA kova_limitlower_1208: the new key
     "display.onroad_screen_mode": load_screen_mode,
     "display.onroad_brightness_mode": lambda p: load_display_brightness(p).mode,

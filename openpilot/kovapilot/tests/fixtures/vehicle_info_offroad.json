@@ -207,6 +207,16 @@
       }
     },
     {
+      "id": "labs.small_model_first",
+      "name": "작은 모델로 먼저 출발",
+      "state": "supported",
+      "reason": null,
+      "guide": {
+        "ko": "'작은 모델로 먼저 출발' 설정이 보이려면: ① '실험실 기능' 설정을 '켬' 값으로 하기",
+        "en": "To show 'Start on the small model first': 1. set 'Labs features' to 'On'"
+      }
+    },
+    {
       "id": "power.auto_power_off_minutes",
       "name": "자동 전원 끄기",
       "state": "supported",
