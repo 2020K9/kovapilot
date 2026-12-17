@@ -88,6 +88,10 @@ class ModelChoice:
     self.provenance.failed(BIG)
     self.provenance.run(LOCAL)
 
+  def handed_over(self) -> None:
+    """KOVA kova_smallfirst_1217: the small model ran first and the big one takes over now (kovapilot/models/small_first.py)."""
+    self.provenance.run(BIG)
+
 
 def lane_parts(CP, params, AutoLaneChange, NavBlinker, LaneCentering):
   """(AutoLaneChange, NavBlinker, LaneCentering) of this modeld, from the classes modeld names."""

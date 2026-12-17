@@ -165,7 +165,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
       self.events.add(EventName.joystickDebug)
       self.startup_event = None
 
-    loading = self.chestnut_loading
+    loading = self._kova_small_first_loading(self.chestnut_loading)  # KOVA kova_smallfirst_1217: on, a running small model is not loading
     if self.big_model_loading and not loading:
       self.big_model_ready_t = time.monotonic()
     self.big_model_loading = loading

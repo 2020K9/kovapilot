@@ -23,6 +23,7 @@ from openpilot.kovapilot.bridges.auto_engage_runtime import AutoEngageRuntime, w
 from openpilot.kovapilot.bridges.driver_monitoring import monitoring_is_disabled
 from openpilot.kovapilot.lateral.auto_lane_change import lane_change_blocked_alert
 from openpilot.kovapilot.longitudinal.launch_profile import LeadGoState, lead_go_event  # KOVA kova_leadgo_1207: 앞차 떠남 알림
+from openpilot.kovapilot.models.small_first import small_model_first_running  # KOVA kova_smallfirst_1217
 from openpilot.kovapilot.bridges.steer_yield import steer_yield_alert, steer_yield_frames  # KOVA kova_teslasoftovimpl_1211
 from openpilot.kovapilot.config.longitudinal_personality import (CruiseGapLevels, clamp_personality, get_longitudinal_personality,
                                                               normalize_longitudinal_personality)
@@ -101,6 +102,11 @@ class SelfdriveDAddon:
   # KOVA kova_kovaweb_1216_fix3b (janpoo 12/16 D9 A): this boot's reserved settings were not applied - driving assistance refused (read once
   # in _kova_init). KOVA: 설정 반영 실패 부팅(시작 때 한 번 읽음)
   settings_not_applied = False
+  # KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): the small model first switch (read once in _kova_init, also set there) and
+  # whether its small model was seen running while ChestnutLoading is set (from then on not loading, for this selfdrived)
+  # KOVA: 작은 모델 먼저 스위치(시작 때 한 번) · 그 작은 모델이 도는 것을 봤나
+  small_first_on = False
+  small_first_running = False
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
@@ -121,6 +127,24 @@ class SelfdriveDAddon:
     # manager_init's boot apply): a boot whose reserved settings were not applied refuses driving assistance - kovaSettingsNotApplied every
     # step (_kova_before_state); no apply journal (replay, tests, a PC, a finished apply): False (engagement/settings_not_applied.py)
     self.settings_not_applied = boot_settings_not_applied(self.params)
+    # KOVA kova_smallfirst_1217: read once at the start, like modeld (the next start takes a change)
+    self.small_first_on = small_model_first_running(self.params)
+    self.small_first_running = False
+
+  def _kova_small_first_loading(self, loading: bool) -> bool:
+    """KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, D4): ChestnutLoading as update_events takes it. With the small model first
+    switch on, modeld keeps ChestnutLoading set until the big model takes over (the screen), while its small model already sends
+    modelV2: once that small model modelV2 is seen alive this selfdrived counts it as not loading - bigModelLoading no longer blocks
+    the entry and the checks the load holds back (commIssue, modeldLagging, localizer) come back after the stock 5 s, as after a
+    stock load; a later modelV2 loss is then a comm issue as at any time. Off: ChestnutLoading as it is.
+    KOVA: 켜면 작은 모델 modelV2 가 살아 들어온 뒤로는 '불러오는 중 아님' — 진입 안 막고 5초 뒤 modeldLagging 등 다시 봄. 끄면 그대로."""
+    if not self.small_first_on:
+      return loading
+    if (loading and not self.small_first_running and self.sm.seen['modelV2'] and self.sm.alive['modelV2'] and
+        not self.sm['modelV2'].big):
+      self.small_first_running = True
+      cloudlog.event("kova_smallfirst", phase="selfdrived_small_running", error=True)
+    return loading and not self.small_first_running
 
   def _kova_dm_disabled(self) -> bool:
     dm_disabled = monitoring_is_disabled(self.sm)

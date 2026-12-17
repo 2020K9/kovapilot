@@ -44,6 +44,7 @@ from openpilot.kovapilot.lateral.auto_lane_change import AutoLaneChange
 from openpilot.kovapilot.lateral.lane_centering import LaneCentering
 from openpilot.kovapilot.navigation.nav_blinker import NavBlinker
 from openpilot.kovapilot.addon import modeld as kova  # KOVA kova_up10_1215 5부: model choice record, lane change parts
+from openpilot.kovapilot.models import small_first as kova_small_first  # KOVA kova_smallfirst_1217: the small model first (switch)
 from openpilot.selfdrive.controls.lib.drive_helpers import get_accel_from_plan, should_stop, smooth_value, get_curvature_from_plan
 from openpilot.selfdrive.modeld.parse_model_outputs import Parser
 from openpilot.selfdrive.modeld.fill_model_msg import fill_model_msg, fill_driving_model_data, fill_pose_msg, PublishState
@@ -293,6 +294,10 @@ def main(demo=False):
   st = time.monotonic()
   cloudlog.warning("loading model")
   model = None
+  # KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, 09:17:12 'B'): the switch (labs, read once, here) with an eGPU runs the small
+  # model first and the big one goes on loading behind; the frame loop hands over at a standstill or with nothing engaged, the
+  # model's action joined over 2 s (kovapilot/models/small_first.py). Off: as before. KOVA: 켜면 작은 모델 먼저 → 큰 모델은 뒤에서, 끄면 그대로.
+  small_first = kova_small_first.SmallFirst.from_params(params, CHESTNUT, kova_models, LONG_SMOOTH_SECONDS, BIG_MODEL_TIMEOUT)
   if CHESTNUT:
     big_model = None
     def load_big():
@@ -309,26 +314,30 @@ def main(demo=False):
       except Exception:
         if not kova_models.big_load_error():  # KOVA: the chosen model's file check logs its own
           cloudlog.exception("big model load failed")
+    if small_first.enabled:  # KOVA kova_smallfirst_1217: the small model before the big one starts loading
+      model = small_model = kova_models.load_small(lambda: ModelState(cam_w, cam_h, False), modeld_pkl_path(False))
     kova_models.big_begin(modeld_pkl_path(True))  # KOVA
     loader = threading.Thread(target=load_big, daemon=True)
     loader.start()
-    loader.join(BIG_MODEL_TIMEOUT)
-    model = big_model
-    kova_models.big_end(model, loader.is_alive(), modeld_pkl_path(True))  # KOVA
-    if model is None and not params.get_bool("ChestnutRetry"):
-      # a crank can cut the chestnut power during the load, retry once with an onroad cycle
-      cloudlog.error("big model load failed, cycling onroad to retry")
-      params.put_bool("ChestnutRetry", True)
-      params.put_bool("OnroadCycleRequested", True)
-    else:
-      params.put_bool("ChestnutActive", model is not None)
+    if not small_first.begin(loader, lambda: big_model, modeld_pkl_path(True)):  # KOVA kova_smallfirst_1217: on, no waiting here
+      loader.join(BIG_MODEL_TIMEOUT)
+      model = big_model
+      kova_models.big_end(model, loader.is_alive(), modeld_pkl_path(True))  # KOVA
+      if model is None and not params.get_bool("ChestnutRetry"):
+        # a crank can cut the chestnut power during the load, retry once with an onroad cycle
+        cloudlog.error("big model load failed, cycling onroad to retry")
+        params.put_bool("ChestnutRetry", True)
+        params.put_bool("OnroadCycleRequested", True)
+      else:
+        params.put_bool("ChestnutActive", model is not None)
 
-  small_model = kova_models.load_small(lambda: ModelState(cam_w, cam_h, False), modeld_pkl_path(False)) if model is None or CHESTNUT else None  # KOVA
+  if not small_first.enabled:  # KOVA kova_smallfirst_1217: on, the small model is loaded above
+    small_model = kova_models.load_small(lambda: ModelState(cam_w, cam_h, False), modeld_pkl_path(False)) if model is None or CHESTNUT else None  # KOVA
   if model is None:
     model = small_model
   assert model is not None
   kova_models.running(model.chestnut)  # KOVA
-  params.put_bool("ChestnutLoading", False)
+  params.put_bool("ChestnutLoading", small_first.enabled)  # KOVA kova_smallfirst_1217: on, set until the hand-over (the screen)
   cloudlog.warning(f"models loaded in {time.monotonic() - st:.1f}s, modeld starting")
 
   config_realtime_process(7, 54)
@@ -441,6 +450,7 @@ def main(demo=False):
 
     frame_drop_ratio = frames_dropped / (1 + frames_dropped)
 
+    model = small_first.pick(model, sm, DH, v_ego, chestnut_state)  # KOVA kova_smallfirst_1217: the hand-over to the big model
     bufs = {name: buf_extra if 'big' in name else buf_main for name in model.vision_input_names}
     transforms = {name: model_transform_extra if 'big' in name else model_transform_main for name in model.vision_input_names}
     frame_delay = DT_MDL # compensate for time passed since the frame was captured: current_time - timestamp_eof is 50ms on average
@@ -486,6 +496,9 @@ def main(demo=False):
         prev_action.desiredCurvature = sm['controlsState'].curvature
       action = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego)
       prev_action = action
+      # KOVA kova_smallfirst_1217: from the hand-over to the big model its curvature and acceleration joined over 2 s (our additions go
+      # on top in LaneCurvature, the return still overwrites); prev_action keeps the model's own. KOVA: 넘김부터 2초 이어 붙임
+      action = small_first.join(action, model.chestnut, v_ego, meta_main.frame_id, model_execution_time, frame_drop_ratio)
       fill_model_msg(modelv2_send, model_output, action,
                      publish_state, meta_main.frame_id, meta_extra.frame_id, frame_id,
                      frame_drop_ratio, meta_main.timestamp_eof, model_execution_time, extrinsics_calibration_seen)
