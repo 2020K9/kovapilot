@@ -16,7 +16,7 @@ STATIC = Path(kovaweb.__file__).resolve().parent / "static"
 TOKENS = STATIC / "kova_design_tokens.json"
 CSS = STATIC / "kovaweb.css"
 # the same constant as kovalink test/kova_design_tokens_test.dart
-TOKENS_SHA256 = "4c1d04b3668aaace4b2e6c5d72080530c41d79f64ba36cf66067b09b0ef5b977"
+TOKENS_SHA256 = "912b11ce93438ec83713778b6990ef6faf7367711e425405dca905d9c35531a9"
 
 
 def _block(name: str) -> dict[str, str]:

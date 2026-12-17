@@ -12,7 +12,7 @@
 <body>
 <header class="kw-top">
   <span class="kw-dot" id="kw-dot"></span>
-  <h1>kovaweb</h1>
+  <h1>콤마 설정 <span class="kw-small kw-muted">kovaweb</span></h1>
   <span class="kw-small kw-muted" id="kw-drive"></span>
 </header>
 <main>
@@ -39,8 +39,9 @@
   </section>
 
   <section id="kw-settings" class="kw-hidden" data-part="settings">
-    <div class="kw-card">
-      <h2>기기 설정</h2>
+    <div class="kw-page-heading"><h2>콤마 설정</h2><p>사용 목적별로 설정을 찾아보세요.</p></div>
+    <div class="kw-card kw-intro">
+      <h2>적용 시점을 확인하세요</h2>
       <p class="kw-muted kw-small"><span class="kw-badge">즉시</span> 저장하면 바로 적용 · <span class="kw-badge reboot">재부팅 후</span> 다음 재부팅 때 한 번에 적용(그때까지 예약). 주행 중에도 저장됩니다. 저장은 재시작하지 않습니다.</p>
       <div id="kw-settings-apply" class="kw-state warning kw-hidden" role="status"></div>
     </div>
@@ -48,8 +49,9 @@
   </section>
 
   <section id="kw-git" class="kw-hidden" data-part="git">
+    <div class="kw-page-heading"><h2>버전·Git</h2><p>현재 버전과 준비 중인 버전을 한눈에 확인해요.</p></div>
     <div class="kw-card">
-      <h2>kovapilot 판(Git)</h2>
+      <h2>현재 설치된 버전</h2>
       <p id="kw-git-current" class="kw-mono"></p>
       <p class="kw-muted kw-small">새 판은 지금 도는 폴더 밖에 준비하고, 다 받고 확인된 뒤에만 다음 재부팅 때 바뀝니다. 주행 중에도 준비할 수 있고 지금 판·프로세스는 그대로입니다. 새 판이 켜지지 않으면 직전 판으로 돌아갑니다.</p>
     </div>
@@ -67,6 +69,7 @@
   </section>
 
   <section id="kw-network" class="kw-hidden" data-part="network">
+    <div class="kw-page-heading"><h2>연결과 접근</h2><p>네트워크 · 휴대폰 연결 · 연구실 접속을 관리해요.</p></div>
     <div class="kw-card">
       <h2>Wi-Fi</h2>
       <p id="kw-wifi" class="kw-mono"></p>
@@ -97,6 +100,7 @@
   </section>
 
   <section id="kw-models" class="kw-hidden" data-part="models">
+    <div class="kw-page-heading"><h2>주행 모델</h2><p>현재 모델과 다음 시동에 사용할 모델을 확인해요.</p></div>
     <div class="kw-card">
       <h2>주행 모델(eGPU)</h2>
       <p id="kw-models-current" class="kw-muted"></p>
@@ -107,8 +111,9 @@
   </section>
 
   <section id="kw-device" class="kw-hidden" data-part="device">
-    <div class="kw-card">
-      <h2>재시작</h2>
+    <div class="kw-page-heading"><h2>기기 관리</h2><p>재시작과 브라우저 등록을 관리해요.</p></div>
+    <div class="kw-card kw-danger-zone">
+      <h2>콤마 재시작</h2>
       <p class="kw-muted">콤마의 재시작 버튼과 같습니다. 주행 중이면 조향·가감속이 곧바로 끝납니다.</p>
       <p><button class="kw-danger" id="kw-restart">재시작</button></p>
     </div>
@@ -119,10 +124,10 @@
     </div>
   </section>
 </main>
-<nav class="kw-nav kw-hidden" id="kw-nav">
+<nav class="kw-nav kw-hidden" id="kw-nav" aria-label="콤마 설정 메뉴">
   <button data-tab="settings">설정</button>
-  <button data-tab="git">Git</button>
-  <button data-tab="network">네트워크</button>
+  <button data-tab="git">버전·Git</button>
+  <button data-tab="network">연결</button>
   <button data-tab="models">모델</button>
   <button data-tab="device">기기</button>
 </nav>

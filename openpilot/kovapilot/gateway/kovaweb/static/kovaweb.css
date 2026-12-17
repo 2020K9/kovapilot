@@ -4,25 +4,25 @@
 
 /* kova-tokens:light:begin */
 :root {
-  --kova-paper: #F4F6F8;
-  --kova-ink: #14202B;
-  --kova-muted: #62717F;
-  --kova-divider: #D5DDE2;
-  --kova-accent: #087E8B;
-  --kova-accentText: #077580;
-  --kova-accentTint: #E0F0F1;
+  --kova-paper: #F7F9FC;
+  --kova-ink: #1B2839;
+  --kova-muted: #657387;
+  --kova-divider: #DFE5EC;
+  --kova-accent: #166B60;
+  --kova-accentText: #166B60;
+  --kova-accentTint: #E5F2EF;
   --kova-onAccent: #FFFFFF;
   --kova-surface: #FFFFFF;
-  --kova-surfaceLow: #EDF1F4;
-  --kova-surfaceHigh: #E8EDF0;
-  --kova-surfaceHighest: #E1E7EB;
+  --kova-surfaceLow: #EFF2F6;
+  --kova-surfaceHigh: #E9EDF2;
+  --kova-surfaceHighest: #DFE5EC;
   --kova-warning: #8A5800;
-  --kova-danger: #BA2433;
-  --kova-dangerTint: #FBE4E7;
-  --kova-onDangerTint: #7C1923;
+  --kova-danger: #A23F2D;
+  --kova-dangerTint: #FFF1ED;
+  --kova-onDangerTint: #934B3C;
   --kova-pending: #315EA8;
   --kova-success: #159453;
-  --kova-radius-card: 20px;
+  --kova-radius-card: 18px;
   --kova-radius-button: 14px;
   --kova-radius-input: 16px;
   --kova-radius-tooltip: 8px;
@@ -34,37 +34,37 @@
   --kova-space-listMinVertical: 12px;
   --kova-space-panel: 12px;
   --kova-space-page: 16px;
-  --kova-font-small: 12px;
-  --kova-font-body: 14px;
+  --kova-font-small: 13px;
+  --kova-font-body: 15px;
   --kova-font-bodyLarge: 16px;
-  --kova-font-title: 16px;
-  --kova-font-titleLarge: 22px;
-  --kova-font-headline: 24px;
+  --kova-font-title: 18px;
+  --kova-font-titleLarge: 24px;
+  --kova-font-headline: 30px;
 }
 /* kova-tokens:light:end */
 
 @media (prefers-color-scheme: dark) {
 /* kova-tokens:dark:begin */
-  :root {
-    --kova-paper: #0A1016;
-    --kova-ink: #E8EEF2;
-    --kova-muted: #9AA8B4;
-    --kova-divider: #26333D;
-    --kova-accent: #087E8B;
-    --kova-accentText: #5FC4CE;
-    --kova-accentTint: #0F2E33;
-    --kova-onAccent: #FFFFFF;
-    --kova-surface: #121B22;
-    --kova-surfaceLow: #0F171D;
-    --kova-surfaceHigh: #18232B;
-    --kova-surfaceHighest: #1E2A33;
-    --kova-warning: #E69A10;
-    --kova-danger: #F0606D;
-    --kova-dangerTint: #3A161B;
-    --kova-onDangerTint: #FBE4E7;
-    --kova-pending: #7FA4E6;
-    --kova-success: #3CC07A;
-  }
+:root {
+  --kova-paper: #0A1016;
+  --kova-ink: #E8EEF2;
+  --kova-muted: #9AA8B4;
+  --kova-divider: #26333D;
+  --kova-accent: #2A8275;
+  --kova-accentText: #81D4C5;
+  --kova-accentTint: #183A34;
+  --kova-onAccent: #FFFFFF;
+  --kova-surface: #121B22;
+  --kova-surfaceLow: #0F171D;
+  --kova-surfaceHigh: #18232B;
+  --kova-surfaceHighest: #1E2A33;
+  --kova-warning: #E69A10;
+  --kova-danger: #F0606D;
+  --kova-dangerTint: #3A161B;
+  --kova-onDangerTint: #FBE4E7;
+  --kova-pending: #7FA4E6;
+  --kova-success: #3CC07A;
+}
 /* kova-tokens:dark:end */
 }
 
@@ -161,3 +161,46 @@ nav.kw-nav button {
 nav.kw-nav button[aria-current="page"] { color: var(--kova-accentText); background: var(--kova-accentTint); }
 .kw-hidden { display: none !important; }
 code, .kw-mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: var(--kova-font-small); }
+
+/* Unified settings UI: presentation only; existing controls and routes remain. */
+body { line-height: 1.6; }
+header.kw-top { max-width: 100%; padding: 18px max(20px, calc((100% - 680px) / 2)); border-bottom: 0; flex-wrap: wrap; }
+header.kw-top h1 { font-weight: 750; letter-spacing: -.035em; }
+#kw-drive { padding: 4px 12px; border-radius: 20px; background: var(--kova-accentTint); color: var(--kova-accentText); }
+main { max-width: 680px; padding: 12px 20px calc(var(--kova-size-navBar) + 44px + env(safe-area-inset-bottom)); }
+.kw-card { background: var(--kova-surface); border: 0; padding: 22px; margin-bottom: 16px; }
+.kw-card h2 { font-weight: 750; margin-bottom: 10px; }
+.kw-card p { margin: 8px 0; overflow-wrap: anywhere; }
+.kw-page-heading { margin: 8px 0 24px; }
+.kw-page-heading h2 { font-size: var(--kova-font-headline); margin: 0 0 6px; letter-spacing: -.04em; }
+.kw-page-heading p { color: var(--kova-muted); margin: 0; }
+.kw-intro { background: var(--kova-accentTint); }
+.kw-category { padding: 0; overflow: hidden; }
+.kw-category summary { cursor: pointer; min-height: 80px; padding: 20px 22px; list-style: none; display: flex; align-items: center; gap: 12px; }
+.kw-category summary::-webkit-details-marker { display: none; }
+.kw-category summary::after { content: "›"; font-size: 26px; color: var(--kova-accentText); margin-left: auto; }
+.kw-category[open] summary::after { transform: rotate(90deg); }
+.kw-category-title { display: block; font-size: 20px; font-weight: 750; }
+.kw-category-description { display: block; color: var(--kova-muted); font-size: var(--kova-font-small); margin-top: 4px; }
+.kw-category .kw-row { margin: 0 22px; padding: 20px 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.kw-category .kw-row > .kw-grow { grid-column: 1 / -1; }
+.kw-name { font-weight: 700; margin-bottom: 8px; }
+.kw-badge { margin-bottom: 8px; }
+.kw-row select, .kw-row input { width: 100%; min-width: 0; }
+.kw-row > select, .kw-row > input { grid-column: 1; }
+.kw-row > select:last-child, .kw-row > input:last-child { grid-column: 1 / -1; }
+.kw-row .kw-small { overflow-wrap: anywhere; }
+button, select, input { max-width: 100%; }
+button { padding: 10px 18px; }
+select, input[type="text"], input[type="number"] { background: var(--kova-surfaceLow); }
+.kw-card > p > button { margin: 4px 6px 4px 0; }
+.kw-card > p > select, .kw-card > p > input[type="text"] { width: 100%; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid var(--kova-accentText); outline-offset: 3px; }
+.kw-danger-zone { background: var(--kova-dangerTint); }
+.kw-danger-zone h2 { color: var(--kova-onDangerTint); }
+.kw-danger-zone .kw-muted { color: var(--kova-onDangerTint); }
+nav.kw-nav { gap: 4px; padding: 10px max(8px, calc((100% - 680px) / 2)) calc(10px + env(safe-area-inset-bottom)); height: auto; min-height: var(--kova-size-navBar); background: var(--kova-surface); }
+nav.kw-nav button { min-width: 0; border-radius: 12px; min-height: 48px; padding: 8px 4px; font-size: 13px; }
+.kw-mono { overflow-wrap: anywhere; }
+@media (max-width: 360px) { main { padding-left: 12px; padding-right: 12px; } .kw-card { padding: 18px; } .kw-category { padding: 0; } .kw-category summary { padding: 18px; } .kw-category .kw-row { margin: 0 18px; } nav.kw-nav { gap: 2px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
