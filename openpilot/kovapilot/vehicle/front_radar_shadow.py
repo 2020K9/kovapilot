@@ -9,12 +9,17 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.kovapilot.vehicle.front_radar_group2 import CONFIRM_SWEEPS, STALE_NS, Detection, FrontRadarGroup2
 
 
+def group2_bus(CP) -> int | None:
+  if CP.brand == "hyundai" and CP.flags & HyundaiFlags.CANFD and CP.radarUnavailable:
+    return CanBus(CP).ACAN
+  return None
+
+
 class Group2Shadow:
   @classmethod
   def create(cls, CP):
-    if CP.brand == "hyundai" and CP.flags & HyundaiFlags.CANFD and CP.radarUnavailable:
-      return cls(CanBus(CP).ACAN)
-    return None
+    bus = group2_bus(CP)
+    return cls(bus) if bus is not None else None
 
   def __init__(self, bus: int):
     self.radar = FrontRadarGroup2(bus)
@@ -31,8 +36,8 @@ class Group2Shadow:
       lead = self.sm["radarState"].leadOne
       if lead.present and not lead.radar:
         vision = Detection(lead.dRel, lead.yRel, lead.vRel, 0)
-        candidate = self.radar.hud_candidate(now, vision_time_ns=self.sm.logMonoTime["radarState"],
-                                            ego_speed=self.sm["carState"].vEgo, vision=vision)
+        candidate = self.radar.vision_match(now, vision_time_ns=self.sm.logMonoTime["radarState"],
+                                           ego_speed=self.sm["carState"].vEgo, vision=vision)
 
     last_sweep = self.radar.last_sweep_ns
     detected = (self.radar.confirmed_sweeps >= CONFIRM_SWEEPS and last_sweep is not None

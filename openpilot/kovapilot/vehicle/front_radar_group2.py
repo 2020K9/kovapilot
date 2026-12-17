@@ -142,7 +142,7 @@ class FrontRadarGroup2:
       return ()
     return tuple(track for track in self.tracks if track.hits >= CONFIRM_SWEEPS)
 
-  def hud_candidate(self, now_ns: int, *, vision_time_ns: int, ego_speed: float, vision: Detection) -> Track | None:
+  def vision_match(self, now_ns: int, *, vision_time_ns: int, ego_speed: float, vision: Detection) -> Track | None:
     """A unique corroboration of a fresh vision lead, never an independent lead decision."""
     if not (0 <= now_ns - vision_time_ns <= STALE_NS and isfinite(ego_speed) and ego_speed > 2
             and 0.2 < vision.distance < 200 and abs(vision.lateral) < 1.75 and isfinite(vision.relative_speed)):

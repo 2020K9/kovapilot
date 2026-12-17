@@ -79,11 +79,21 @@ class RadarTracks:
     # without a parser (no radar) the whole list as before
     self.buses = radar_buses(self.RI)
     self.observer = None
+    self.group2 = None
 
   def step(self):
     can_strs = messaging.drain_sock_raw(self.can_sock, wait_for_one=True)
     packets = can_capnp_to_list(can_strs) if self.buses is None else can_list_on_buses(can_strs, self.buses)
     RD = self.RI.update(packets)
+    if self.group2 is not None:
+      try:
+        self.group2.update(packets)
+        if (RD is not None and not RD.points and not RD.errors.canError and not RD.errors.radarFault and not RD.errors.wrongConfig
+            and not RD.errors.radarUnavailableTemporary and (point := self.group2.point()) is not None):
+          RD.points = [point]
+      except Exception:
+        self.group2 = None
+        cloudlog.exception("radartracksd: disabled Group 2 track input")
     if RD is not None:
       publish_radar_tracks(self.pm, RD)
     if self.observer is not None:
@@ -106,12 +116,17 @@ def main() -> None:
       time.sleep(10.)
 
   radar = RadarTracks(CP)
-  if os.environ.get("KOVA_RADAR_GROUP2_SHADOW") == "1" and radar.buses is None:
+  if radar.buses is None:
     try:
-      from openpilot.kovapilot.vehicle.front_radar_shadow import Group2Shadow
-      radar.observer = Group2Shadow.create(CP)
+      if os.environ.get("KOVA_RADAR_GROUP2_INPUT") == "1":
+        from openpilot.kovapilot.vehicle.front_radar_input import Group2TrackInput, validated_group2_bus
+        if (bus := validated_group2_bus(CP)) is not None:
+          radar.group2 = Group2TrackInput(bus)
+      elif os.environ.get("KOVA_RADAR_GROUP2_SHADOW") == "1":
+        from openpilot.kovapilot.vehicle.front_radar_shadow import Group2Shadow
+        radar.observer = Group2Shadow.create(CP)
     except Exception:
-      cloudlog.exception("radartracksd: could not start Group 2 observer")
+      cloudlog.exception("radartracksd: could not start Group 2")
   cloudlog.event("radartracksd_started", can_backend=can_native.BACKEND)
   while True:
     radar.step()
