@@ -253,6 +253,11 @@ function element(tag, id, hidden, data) {
   e.appendChild = (c) => { e.children.push(c); return c; };
   e.append = (...cs) => { e.children.push(...cs); };
   e.replaceChildren = (...cs) => { e.children = cs; };
+  // Native details queries used by the presentation layer; retain real descendants.
+  e.querySelectorAll = (selector) => {
+    const all = e.children.flatMap((child) => [child, ...(child.querySelectorAll ? child.querySelectorAll('*') : [])]);
+    return selector === '*' ? all : all.filter((child) => selector === 'details[open]' && child.tagName === 'details' && child.open);
+  };
   e.focus = () => {};
   e.click = () => { for (const fn of e.events.click || []) fn(); };
   return e;
@@ -337,7 +342,8 @@ def test_the_page_goes_straight_to_the_settings_after_the_code(tmp_path):
   calls.length = 0;
   document.getElementById("kw-pair-add").click(); await flush();
   out.after = { login: shown("kw-login"), nav: shown("kw-nav"), settings: shown("kw-settings"), calls: calls.slice(),
-    said: document.getElementById("kw-message").textContent, code: document.getElementById("kw-code").value };
+    said: document.getElementById("kw-message").textContent, code: document.getElementById("kw-code").value,
+    rows: document.getElementById("kw-settings-list").children.length };
   """)
   assert out["first"] == {"login": True, "nav": False, "settings": False, "vpnFirst": False, "calls": ["GET /api/session"]}
   assert out["entry"] is True
@@ -345,18 +351,20 @@ def test_the_page_goes_straight_to_the_settings_after_the_code(tmp_path):
   assert after["calls"] == ["POST /api/pair/confirm", "GET /api/session", "GET /api/settings"]  # no reload, no other step
   assert (after["login"], after["nav"], after["settings"]) == (False, True, True)
   assert after["said"].startswith("등록했습니다") and after["code"] == ""
+  assert after["rows"] == 1  # a visible section alone must not hide a rendering exception
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_a_registered_browser_opens_on_the_settings_and_unregistering_asks_first(tmp_path):
   out = _page(tmp_path, """
-  out.open = { login: shown("kw-login"), settings: shown("kw-settings"), calls: calls.slice() };
+  out.open = { login: shown("kw-login"), settings: shown("kw-settings"), calls: calls.slice(),
+    rows: document.getElementById("kw-settings-list").children.length, said: document.getElementById("kw-message").textContent };
   calls.length = 0;
   document.getElementById("kw-logout").click(); await flush();
   out.off = { login: shown("kw-login"), nav: shown("kw-nav"), calls: calls.slice(), asked: asked.slice(),
     said: document.getElementById("kw-message").textContent };
   """, registered=True)
-  assert out["open"] == {"login": False, "settings": True, "calls": ["GET /api/session", "GET /api/settings"]}
+  assert out["open"] == {"login": False, "settings": True, "calls": ["GET /api/session", "GET /api/settings"], "rows": 1, "said": ""}
   off = out["off"]
   assert off["calls"] == ["POST /api/logout", "GET /api/session"] and (off["login"], off["nav"]) == (True, False)
   assert len(off["asked"]) == 1 and "등록을 해제" in off["asked"][0] and "콤마 화면 코드" in off["asked"][0]

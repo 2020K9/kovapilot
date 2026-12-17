@@ -253,6 +253,7 @@ function renderSettings(doc) {
   apply.className = "kw-state " + (doc.reservedApply && doc.reservedApply.state !== "unfinished" ? "error" : "warning");
   show(apply, Boolean(doc.reservedApply));
   const list = $("kw-settings-list");
+  const expanded = new Set(Array.from(list.querySelectorAll("details[open]")).map((node) => node.dataset.group));
   list.replaceChildren();
   const groups = new Map();
   for (const group of doc.groups) groups.set(group.id, { group: group, items: [] });
@@ -262,11 +263,24 @@ function renderSettings(doc) {
   }
   for (const { group, items } of groups.values()) {
     if (!items.length) continue;
-    const card = document.createElement("div");
-    card.className = "kw-card";
-    const h = document.createElement("h2");
-    h.textContent = title(group.title);
-    card.appendChild(h);
+    // Category disclosure is local presentation: no extra reads or writes.
+    // Preserve expansion through save/cancel refreshes; never filter unknown groups.
+    const card = document.createElement("details");
+    card.className = "kw-card kw-category";
+    card.dataset.group = group.id;
+    card.open = expanded.has(group.id);
+    const summary = document.createElement("summary");
+    const label = document.createElement("span");
+    const h = document.createElement("span");
+    h.className = "kw-category-title";
+    h.textContent = ({ engagement: "주행 보조", steering: "조향·차선", cruise: "속도·감속", display: "화면·표시", power: "전원", software: "업데이트", labs: "실험실" })[group.id] || title(group.title);
+    label.appendChild(h);
+    const description = document.createElement("span");
+    description.className = "kw-category-description";
+    description.textContent = title(group.description) || items.map((item) => title(item.title)).slice(0, 3).join(" · ");
+    label.appendChild(description);
+    summary.appendChild(label);
+    card.appendChild(summary);
     for (const s of items) card.appendChild(settingRow(s, doc.revision));
     list.appendChild(card);
   }
