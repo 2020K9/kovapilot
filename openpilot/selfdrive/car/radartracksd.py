@@ -80,6 +80,17 @@ class RadarTracks:
     self.buses = radar_buses(self.RI)
     self.observer = None
     self.group2 = None
+    if self.buses is None and not radar_in_card(CP):
+      try:
+        if CP.brand == "hyundai" and os.environ.get("KOVA_RADAR_GROUP2_INPUT", "1") == "1":
+          from openpilot.kovapilot.vehicle.front_radar_input import Group2TrackInput, validated_group2_bus
+          if (bus := validated_group2_bus(CP)) is not None:
+            self.group2 = Group2TrackInput(bus)
+        if self.group2 is None and os.environ.get("KOVA_RADAR_GROUP2_SHADOW") == "1":
+          from openpilot.kovapilot.vehicle.front_radar_shadow import Group2Shadow
+          self.observer = Group2Shadow.create(CP)
+      except Exception:
+        cloudlog.exception("radartracksd: could not start Group 2")
 
   def step(self):
     can_strs = messaging.drain_sock_raw(self.can_sock, wait_for_one=True)
@@ -116,17 +127,6 @@ def main() -> None:
       time.sleep(10.)
 
   radar = RadarTracks(CP)
-  if radar.buses is None:
-    try:
-      if os.environ.get("KOVA_RADAR_GROUP2_INPUT") == "1":
-        from openpilot.kovapilot.vehicle.front_radar_input import Group2TrackInput, validated_group2_bus
-        if (bus := validated_group2_bus(CP)) is not None:
-          radar.group2 = Group2TrackInput(bus)
-      elif os.environ.get("KOVA_RADAR_GROUP2_SHADOW") == "1":
-        from openpilot.kovapilot.vehicle.front_radar_shadow import Group2Shadow
-        radar.observer = Group2Shadow.create(CP)
-    except Exception:
-      cloudlog.exception("radartracksd: could not start Group 2")
   cloudlog.event("radartracksd_started", can_backend=can_native.BACKEND)
   while True:
     radar.step()

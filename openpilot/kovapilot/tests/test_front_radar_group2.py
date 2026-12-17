@@ -7,6 +7,9 @@ import pytest
 from openpilot.kovapilot.vehicle.front_radar_group2 import FIRST, LAST, STALE_NS, Detection, FrontRadarGroup2
 
 
+RECORDED_RADAR_FW = b"\xf1\x00MV__ RDR -----      1.00 1.04 99110-DO000         "
+
+
 def frame(address, counter, *, distance=0, lateral=-0.5, speed=-2):
   bits = (counter << 16) | (2 << 24) | (21 << 40)
   bits |= round(distance / .05) << 63
@@ -88,7 +91,7 @@ def test_radartracks_follow_cut_in_and_track_loss(monkeypatch):
                                  radarUnavailable=True, openpilotLongitudinalControl=True, longitudinalActuatorDelay=.2,
                                  safetyConfigs=[{"safetyModel": "hyundaiCanfd"}])
   assert front_radar_input.validated_group2_bus(CP) is None
-  CP.carFw = [{"ecu": "fwdRadar", "fwVersion": b"\xf1\x00MV__ RDR -----      1.00 1.04 99110-DO000         "}]
+  CP.carFw = [{"ecu": "fwdRadar", "fwVersion": RECORDED_RADAR_FW}]
   CP.radarUnavailable = False
   assert front_radar_input.validated_group2_bus(CP) is None
   CP.radarUnavailable = True
@@ -98,6 +101,8 @@ def test_radartracks_follow_cut_in_and_track_loss(monkeypatch):
   sm.seen = {"modelV2": True}
   sm.recv_frame = {"carState": 0}
   sm.update = lambda _: None
+  monkeypatch.delenv("KOVA_RADAR_GROUP2_INPUT", raising=False)
+  monkeypatch.delenv("KOVA_RADAR_GROUP2_SHADOW", raising=False)
   monkeypatch.setattr(front_radar_input.messaging, "SubMaster", lambda _: sm)
 
   def fail(*args):
@@ -108,7 +113,7 @@ def test_radartracks_follow_cut_in_and_track_loss(monkeypatch):
   monkeypatch.setattr(radartracksd.messaging, "drain_sock_raw", lambda *args, **kwargs: raw)
   worker = radartracksd.RadarTracks(CP, can_sock=object(), pm=SimpleNamespace(send=lambda _, msg: sent.append(msg)))
   assert worker.buses is None
-  worker.group2 = front_radar_input.Group2TrackInput(front_radar_input.validated_group2_bus(CP))
+  assert isinstance(worker.group2, front_radar_input.Group2TrackInput)
   fusion = RadarD()
   planner = LongitudinalPlanner(CP, init_v=20.)
   counter = 0
@@ -168,3 +173,33 @@ def test_radartracks_follow_cut_in_and_track_loss(monkeypatch):
   for _ in range(4):
     lead, _ = tick(12, -2, ego=3.)
     assert not lead.radar
+
+
+@pytest.mark.parametrize("case", ["other_platform", "other_firmware", "group3", "passive", "opt_out"])
+def test_default_group2_startup_preserves_other_radar_paths(case, monkeypatch):
+  from opendbc.car.hyundai.values import CAR, HyundaiFlags, HyundaiKovaFlags
+  from opendbc.car.structs import car
+  from openpilot.selfdrive.car import radartracksd
+
+  monkeypatch.delenv("KOVA_RADAR_GROUP2_INPUT", raising=False)
+  monkeypatch.delenv("KOVA_RADAR_GROUP2_SHADOW", raising=False)
+  CP = car.CarParams.new_message(brand="hyundai", carFingerprint=str(CAR.KIA_EV9), flags=int(HyundaiFlags.CANFD),
+                                 radarUnavailable=True, safetyConfigs=[{"safetyModel": "hyundaiCanfd"}],
+                                 carFw=[{"ecu": "fwdRadar", "fwVersion": RECORDED_RADAR_FW}])
+  if case == "other_platform":
+    CP.carFingerprint = str(CAR.HYUNDAI_IONIQ_9)
+  elif case == "other_firmware":
+    CP.carFw[0].fwVersion = RECORDED_RADAR_FW.replace(b"1.04", b"1.02")
+  elif case == "group3":
+    CP.carFingerprint = str(CAR.HYUNDAI_IONIQ_9)
+    CP.radarUnavailable = False
+    CP.kovaFlags = int(HyundaiKovaFlags.CANFD_RADAR_GROUP3)
+  elif case == "passive":
+    CP.passive = True
+  else:
+    monkeypatch.setenv("KOVA_RADAR_GROUP2_INPUT", "0")
+
+  worker = radartracksd.RadarTracks(CP, can_sock=object(), pm=object())
+  assert worker.group2 is None
+  if case == "group3":
+    assert worker.RI.group3 and worker.buses == {1}

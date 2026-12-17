@@ -3,19 +3,25 @@
 from time import monotonic_ns
 
 from opendbc.car import structs
+from opendbc.car.hyundai.values import CAR
 from openpilot.cereal import messaging
 from openpilot.kovapilot.vehicle.front_radar_group2 import STALE_NS, Detection, FrontRadarGroup2
 from openpilot.kovapilot.vehicle.front_radar_shadow import group2_bus
 from openpilot.selfdrive.controls.radard import RADAR_TO_CAMERA, V_EGO_STATIONARY
 
+VALIDATED_RADAR_FW = {
+  CAR.KIA_EV9: b"\xf1\x00MV__ RDR -----      1.00 1.04 99110-DO000",
+}
+
 
 def validated_group2_bus(CP) -> int | None:
+  expected_fw = VALIDATED_RADAR_FW.get(CP.carFingerprint)
+  if expected_fw is None:
+    return None
   bus = group2_bus(CP)
   if bus is None or bus < 0:
     return None
-  # Group 2 geometry and stationary returns have only been replayed with this radar firmware.
-  if any(fw.ecu == "fwdRadar" and bytes(fw.fwVersion).rstrip() == b"\xf1\x00MV__ RDR -----      1.00 1.04 99110-DO000"
-         for fw in CP.carFw):
+  if any(fw.ecu == "fwdRadar" and bytes(fw.fwVersion).rstrip() == expected_fw for fw in CP.carFw):
     return bus
   return None
 
