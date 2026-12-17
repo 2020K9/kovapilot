@@ -305,7 +305,7 @@ def main(demo=False):
       try:
         kova_models.wait_for_chestnut(wait_for_chestnut)  # KOVA: a time out is egpu_absent in the record
         kova_models.check_big(modeld_pkl_path(True))  # KOVA kova_modelsel_impl_1202: the chosen model's sha256
-        m = ModelState(cam_w, cam_h, True)
+        m = small_first.big_model(ModelState, cam_w, cam_h)  # KOVA kova_carrotproc_1217: on, built and run in a child process
         m.warmup()
         # KOVA kova_bigmodelnan_1213: a copy of its memory on the eGPU for a held NaN frame, made here, off the frame loop;
         # never raises (None: a NaN frame switches as before) / 기억칸 여분 버퍼(eGPU 안), 못 만들면 지금처럼 바꿈
@@ -351,6 +351,7 @@ def main(demo=False):
   publish_state = PublishState()
   params = Params()
   chestnut_state = ChestnutGpuState(pm, model.chestnut) if CHESTNUT else None
+  small_first.gpu_state(chestnut_state)  # KOVA kova_carrotproc_1217: on, the eGPU metrics read by the big model's child process
   # KOVA kova_bigmodelnan_1213: the hold rule of this modeld (this ignition), noting the SMU reads for its log line
   # 이 시동의 참기 규칙 · SMU 읽은 때 기록(진단 글)
   hold = OutputHold()

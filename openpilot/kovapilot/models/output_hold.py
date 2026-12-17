@@ -132,8 +132,11 @@ class StateBackup:
 
   @staticmethod
   def build(model) -> "StateBackup | None":
-    """Never raises: None (a NaN frame then switches to the small model as before) when the copies cannot be made."""
+    """Never raises: None (a NaN frame then switches to the small model as before) when the copies cannot be made.
+    kova_carrotproc_1217: the big model run in its child process (big_model_proc.BigModelProxy) keeps the copy there (RemoteBackup)."""
     try:
+      if hasattr(model, "kova_remote_backup"):
+        return model.kova_remote_backup()
       return StateBackup(model)
     except Exception:
       cloudlog.exception("kova_bigmodelnan: no memory backup, a NaN frame of the big model switches to the small model")

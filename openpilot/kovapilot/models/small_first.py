@@ -36,6 +36,11 @@ Off (or no eGPU): SmallFirst says so (enabled False) and nothing here runs; mode
 kova_smallthread_1217 (the car 12/17 19:36, switch on: modeld died 2.28 s after the small model started, 'usage of device CPU
 disallowed'): the big model loader and the watcher run with tinygrad flags of their own (tinygrad_threads.own_flags, copied from
 modeld's main thread when each thread is made); the frame loop keeps the shared ones as before.
+kova_carrotproc_1217 (janpoo 22:14:31 'carrot의 방식대로', 22:31:57 'A', 23:26:53 '추천대로'; BIG_PROCESS): the big ModelState is built
+and run in a child process modeld starts (big_model_proc.py, through big_model() in the loader thread): modeld's threads do not run
+tinygrad for it any more and never open the eGPU; the pre-runs time the round trip modeld sees (the frame copy, the signal, the
+child's run, the answer); from the hand-over the child takes modeld's core and priority; when modeld leaves the big model (a failure
+before or after the hand-over) the child is ended and no new one starts in this start.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -43,6 +48,8 @@ KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 �
 넘긴 뒤 큰 모델 오류 = 지금 길. 큰 모델 실패·60초 넘음·시험 느림 = 작은 모델로 계속(bigModelFailed 0). 끄면 지금과 똑같음.
 넘김 조건·잇기는 이 파일 위 상수·함수 한 자리(carrot ⓐ~ⓓ·가속 잇기 각각 상수로 끔).
 kova_smallthread_1217: 큰 모델 실·지켜보는 실은 tinygrad 표시(ContextVar 값)를 실마다 따로 — 차 12/17 19:36 'usage of device CPU disallowed'.
+kova_carrotproc_1217: 큰 모델은 modeld 가 띄운 자식 프로세스에서(BIG_PROCESS) — 부모는 eGPU 를 안 열고, 가짜 입력 시험은 부모가 본 왕복으로,
+넘길 때 자식이 modeld 자리(7번·FIFO 54)로, 큰 모델을 놓으면 자식 끝냄(그 시동 다시 안 띄움).
 """
 import math
 import threading
@@ -80,6 +87,9 @@ LOADING_CLEAR_FRAMES = 20  # big model frames sent before ChestnutLoading goes o
 DEFER_LOG_S = 1.0  # a waiting line at most this often (only when the reasons change) / 기다림 줄은 까닭 바뀔 때만
 DEFER_REPEAT_S = 60.0  # and once a minute with the same reasons (a long highway) / 같은 까닭이면 1분에 한 번
 SUMMARY_S = 1.0  # the small model's line while the big one loads / 불러오는 동안 1초 요약
+# kova_carrotproc_1217 (janpoo 22:31:57 'A'): the big model in a child process (big_model_proc.py); False: in the loader thread as
+# 18f40ca42. KOVA: 큰 모델을 따로 프로세스에서 — 끄면(False) 18f40ca42 의 실 꼴 그대로
+BIG_PROCESS = True
 
 LOADING, READY, BIG, DONE = "loading", "ready", "big", "done"
 
@@ -202,12 +212,42 @@ class SmallFirst:
     self._sum: dict | None = None
     self._sum_fid: int | None = None
     self._sum_last_t: float | None = None
+    self.proc = None  # kova_carrotproc_1217: the big model's child process (big_model_proc.BigProcess), when there is one
+    self._gpu = None  # modeld's ChestnutGpuState (gpu_state)
 
   @classmethod
   def from_params(cls, params, chestnut: bool, models=None, long_smooth_s: float = 0.3, timeout: float = 60.) -> "SmallFirst":
     """modeld: on with an eGPU (CHESTNUT) and the switch on (read once, here). KOVA: eGPU 있고 스위치 켬일 때만."""
     return cls(bool(chestnut) and small_model_first_running(params), params=params, models=models, long_smooth_s=long_smooth_s,
                timeout=timeout)
+
+  def big_model(self, factory: Callable, cam_w: int, cam_h: int):
+    """kova_carrotproc_1217: modeld's big ModelState (load_big, in the loader thread). On with BIG_PROCESS and a factory a fresh
+    process can name (the stock ModelState): built and run in a child process, its proxy back (waits for the child's load);
+    otherwise (off, or a stand-in that only lives here) factory(cam_w, cam_h, True) as before.
+    KOVA: 켜면 큰 모델을 자식 프로세스에서 만들고 대리 객체를 돌려줌, 끄면 지금 그대로."""
+    if self.enabled and BIG_PROCESS:
+      from openpilot.kovapilot.models import big_model_proc
+      spec = big_model_proc.factory_spec(factory)
+      if spec is not None:
+        self.proc = big_model_proc.BigProcess(spec, cam_w, cam_h)
+        self.proc.start()
+        return self.proc.wait_loaded(self.timeout)
+    return factory(cam_w, cam_h, True)
+
+  def gpu_state(self, chestnut_state) -> None:
+    """kova_carrotproc_1217: modeld's ChestnutGpuState (made before OutputHold watches it). On with BIG_PROCESS its eGPU metrics
+    come from the child process (modeld does not open the eGPU); off nothing. KOVA: 켜면 eGPU 온도·전력은 자식이 읽은 값."""
+    if not (self.enabled and BIG_PROCESS) or chestnut_state is None:
+      return
+    from openpilot.kovapilot.models import big_model_proc
+    self._gpu = chestnut_state
+    big_model_proc.install_gpu_send(chestnut_state, lambda: self.big if hasattr(self.big, "kova_child") else None)
+
+  def _stop_big(self, reason: str) -> None:
+    """kova_carrotproc_1217: the child process ended (never waits; its PID only), none started again this start (D3 A)."""
+    if self.proc is not None:
+      self.proc.stop(reason)
 
   def thread_target(self, fn: Callable) -> Callable:
     """modeld's big model loader thread target (called where modeld makes the thread): on, fn with tinygrad flags of its own
@@ -235,6 +275,8 @@ class SmallFirst:
     try:
       loader.join(self.timeout)
       timed_out = loader.is_alive()
+      if timed_out:
+        self._stop_big("load_timeout")  # kova_carrotproc_1217: a child still loading is ended (the loader thread then ends too)
       model = None if timed_out else get_big()
       pre = self._pre_run(model) if model is not None and PRE_RUN else None
       if self.models is not None:
@@ -254,6 +296,12 @@ class SmallFirst:
   def _pre_run(self, model) -> tuple[list[float], str | None]:
     """carrot (d): the big model's warmup (zeros in, the memory cleared after) PRE_RUNS times, each timed; one line."""
     seconds, error = [], None
+    child = hasattr(model, "kova_child")  # kova_carrotproc_1217: the round trip modeld sees is judged; the child's own run logged too
+    child_ms, answer_ms = [], []
+    if child:
+      from openpilot.kovapilot.models import big_model_proc
+      if not big_model_proc.RT_AT_HANDOVER:
+        model.kova_go_realtime()
     for _ in range(PRE_RUNS):
       t0 = self.timer()
       try:
@@ -262,8 +310,15 @@ class SmallFirst:
         error = type(e).__name__
         break
       seconds.append(self.timer() - t0)
-    self.log_line("pre_run", {"ms": [round(s * 1e3, 1) for s in seconds], "error": error, "ok": pre_run_ok(seconds, error),
-                              "max_ms": PRE_RUN_MAX_S * 1e3, "checked": PRE_RUN_CHECKED})
+      if child:
+        child_ms.append(None if model.last_child_s is None else round(model.last_child_s * 1e3, 1))
+        answer_ms.append(None if model.last_answer_s is None else round(model.last_answer_s * 1e3, 1))
+    fields = {"ms": [round(s * 1e3, 1) for s in seconds], "error": error, "ok": pre_run_ok(seconds, error),
+              "max_ms": PRE_RUN_MAX_S * 1e3, "checked": PRE_RUN_CHECKED}
+    if child:
+      fields["child_ms"] = child_ms  # the child's own run
+      fields["answer_ms"] = answer_ms  # until the child's answer went (the copy, the signal, the run, the answer: no wake-up here)
+    self.log_line("pre_run", fields)
     return seconds, error
 
   # ---- each frame, before the model runs -----------------------------------------------------------------------------------
@@ -304,6 +359,7 @@ class SmallFirst:
       self.state = DONE
       self._put("ChestnutLoading", False)
       self.log_line("big_failed", {"reason": reason, "load_s": load_s, "t_s": round(now - self.t0, 2)})
+      self._stop_big(reason or "big_failed")  # kova_carrotproc_1217: a child kept out (a slow pre-run) is ended
 
   def _deferred(self, waits: list[str], now: float) -> None:
     """A waiting line when the reasons change (at most once a DEFER_LOG_S) and once a DEFER_REPEAT_S with the same ones."""
@@ -321,6 +377,11 @@ class SmallFirst:
                      "waited_s": round(now - self.t_ready, 2) if self.t_ready is not None else None,
                      "v": round(float(v_ego), 3), "lat": bool(cc.latActive), "long": bool(cc.longActive)}
     self._put("ChestnutActive", True)
+    if hasattr(self.big, "kova_child"):  # kova_carrotproc_1217: the child's metrics for this send, modeld's place for the child
+      from openpilot.kovapilot.models import big_model_proc
+      self.big.kova_gpu = chestnut_state if chestnut_state is not None else self._gpu
+      if big_model_proc.RT_AT_HANDOVER:
+        self.big.kova_go_realtime()
     if chestnut_state is not None:
       chestnut_state.big = True
       chestnut_state.sends = 0  # the eGPU metrics read at its next send, as at a stock start
@@ -333,6 +394,7 @@ class SmallFirst:
       self._put("ChestnutLoading", False)
       self.loading_cleared = True
     self.log_line("fell_back", {"frames": self.n, "t_s": round(self.clock() - self.t0, 2)})
+    self._stop_big("fell_back")  # kova_carrotproc_1217: the stock fallback took the small model back - the child is ended
 
   # ---- each frame with a model output: modeld's action right after prev_action = action ----------------------------------------
   def join(self, action, chestnut: bool, v_ego: float, frame_id: int | None = None, exec_s: float | None = None,
