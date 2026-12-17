@@ -328,7 +328,8 @@ def test_off_no_child(pidfile, monkeypatch):
 # ---- the hand-over flow through SmallFirst (modeld's loading block with the child) ------------------------------------------------
 def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, monkeypatch):
   """modeld's loading block as it is (the old test's runner), its ModelState a class a fresh process can name: the big one is built
-  in the child, the parent's steps as before, the pre-runs are round trips, the hand-over moves the child, a fallback ends it."""
+  in the child, the parent's steps as before, the pre-runs judged on the child's own run (their round trips logged), the hand-over
+  moves the child, a fallback ends it."""
   from openpilot.kovapilot.tests import test_small_model_first_1217 as tsm
   monkeypatch.setattr(sf, "PRE_RUN_MAX_S", 2.0)  # the worker: a round trip to a fresh child, not a comma frame
   monkeypatch.setattr(tsm, "Loads", lambda rec, big_fails=False: fakes.FakeBig)
@@ -342,6 +343,7 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   pre = [f for p, f in got if p == "pre_run"][0]
   assert len(pre["ms"]) == 5 and len(pre["child_ms"]) == 5 and pre["ok"]
   assert all(c <= m for c, m in zip(pre["child_ms"], pre["ms"], strict=True))  # the child's run is inside the round trip
+  assert pre["judged"] == "child"  # kova_carrotfinal_1218 (⑦ B): the default, through modeld's loading block
   assert ("wait_for_chestnut",) in rec and ("check_big", "big_driving_tinygrad.pkl") in rec  # in modeld, as before
   assert rec[-2:] == [("big_end", True, False), ("start_hashes",)]
 
@@ -358,7 +360,8 @@ def test_on_the_child_loads_pre_runs_hands_over_and_ends_on_a_fallback(pidfile, 
   assert _gone(pid, start, 5.) and first.proc.stop_reason == "fell_back"
 
 
-# ---- the pre-runs with the child: judged on the round trip (K1-d) or, by one constant, until the answer ------------------------
+# ---- the pre-runs with the child: judged on the child's own run (⑦ B, kova_carrotfinal_1218) or, by one constant, on the round trip
+# (K1-d) or until the answer --------------------------------------------------------------------------------------------------------
 class _PreRunProxy:
   kova_child = True
 
@@ -379,6 +382,30 @@ def test_pre_run_timing(monkeypatch, timing, ok):
   line = got[0][1]
   assert line["ok"] is ok and line["child_ms"] == [44.0] * 5 and line["answer_ms"] == [45.0] * 5 and all(m >= 60. for m in line["ms"])
   assert ("judged" in line) is (timing != "round_trip")
+
+
+class _InThread:
+  """A big model in the loader thread (BIG_PROCESS False, the 18f40ca42 way): no child, no child times."""
+  def warmup(self):
+    time.sleep(0.06)
+
+
+def test_pre_run_timing_default_is_the_childs_own_run():
+  """kova_carrotfinal_1218 (janpoo 12/18 05:27:29 '다 하고' = the parent's ⑦ B): by default a pre-run with the child is judged on the
+  child's own run, the round trip still in the line; a child over 50 ms still keeps the big model out; without a child (the thread
+  way) the round trip as before. The limit and the counts as they were."""
+  assert sf.PRE_RUN_TIMING == "child" and sf.PRE_RUN_MAX_S == 0.050 and sf.PRE_RUNS == 5 and sf.PRE_RUN_CHECKED == 3
+  got = []
+  first = sf.SmallFirst(True, log_line=lambda phase, fields: got.append((phase, fields)))
+  seconds, error = first._pre_run(_PreRunProxy(0.06, 0.045, 0.044))  # the round trip 60 ms, the child's own run 44 ms
+  line = got[-1][1]
+  assert sf.pre_run_ok(seconds, error) and error is None
+  assert line["judged"] == "child" and line["ok"] is True and all(m >= 60. for m in line["ms"]) and line["child_ms"] == [44.0] * 5
+  seconds, error = first._pre_run(_PreRunProxy(0.06, 0.053, 0.052))  # the child's own run 52 ms
+  assert not sf.pre_run_ok(seconds, error) and got[-1][1]["judged"] == "child" and got[-1][1]["ok"] is False
+  seconds, error = first._pre_run(_InThread())  # no child: what this thread sees, as before
+  line = got[-1][1]
+  assert not sf.pre_run_ok(seconds, error) and line["ok"] is False and "judged" not in line and "child_ms" not in line
 
 
 # ---- the stock ModelState on the CPU: the child's output is the in-process one, bitwise -----------------------------------------

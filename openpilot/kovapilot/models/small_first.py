@@ -38,9 +38,10 @@ disallowed'): the big model loader and the watcher run with tinygrad flags of th
 modeld's main thread when each thread is made); the frame loop keeps the shared ones as before.
 kova_carrotproc_1217 (janpoo 22:14:31 'carrot의 방식대로', 22:31:57 'A', 23:26:53 '추천대로'; BIG_PROCESS): the big ModelState is built
 and run in a child process modeld starts (big_model_proc.py, through big_model() in the loader thread): modeld's threads do not run
-tinygrad for it any more and never open the eGPU; the pre-runs time the round trip modeld sees (the frame copy, the signal, the
-child's run, the answer); from the hand-over the child takes modeld's core and priority; when modeld leaves the big model (a failure
-before or after the hand-over) the child is ended and no new one starts in this start.
+tinygrad for it any more and never open the eGPU; the pre-runs are judged on the child's own run (PRE_RUN_TIMING, kova_carrotfinal_1218),
+the round trip modeld sees (the frame copy, the signal, the child's run, the answer) still logged; from the hand-over the child
+takes modeld's core and priority; when modeld leaves the big model (a failure before or after the hand-over) the child is ended and no
+new one starts in this start.
 
 KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 바로 → 큰 모델은 뒤에서(다 되면 가짜 입력 5번 시험) → 장푸님 09:17 'B':
 완전 정차 또는 맞물림 꺼짐(달리는 중 포함)일 때만, 핸들 누름·차 입력 낡음이면 기다림, 맞물려 달리는 동안은 작은 모델 계속(상한 없음).
@@ -48,8 +49,8 @@ KOVA: 켜면(실험실 아래, 시동 때 한 번 읽음) 작은 모델 먼저 �
 넘긴 뒤 큰 모델 오류 = 지금 길. 큰 모델 실패·60초 넘음·시험 느림 = 작은 모델로 계속(bigModelFailed 0). 끄면 지금과 똑같음.
 넘김 조건·잇기는 이 파일 위 상수·함수 한 자리(carrot ⓐ~ⓓ·가속 잇기 각각 상수로 끔).
 kova_smallthread_1217: 큰 모델 실·지켜보는 실은 tinygrad 표시(ContextVar 값)를 실마다 따로 — 차 12/17 19:36 'usage of device CPU disallowed'.
-kova_carrotproc_1217: 큰 모델은 modeld 가 띄운 자식 프로세스에서(BIG_PROCESS) — 부모는 eGPU 를 안 열고, 가짜 입력 시험은 부모가 본 왕복으로,
-넘길 때 자식이 modeld 자리(7번·FIFO 54)로, 큰 모델을 놓으면 자식 끝냄(그 시동 다시 안 띄움).
+kova_carrotproc_1217: 큰 모델은 modeld 가 띄운 자식 프로세스에서(BIG_PROCESS) — 부모는 eGPU 를 안 열고, 가짜 입력 시험은 자식 안 실행 시간으로
+판정(kova_carrotfinal_1218, 부모가 본 왕복은 줄에 그대로), 넘길 때 자식이 modeld 자리(7번·FIFO 54)로, 큰 모델을 놓으면 자식 끝냄(그 시동 다시 안 띄움).
 """
 import math
 import threading
@@ -80,12 +81,15 @@ PRE_RUN = True  # carrot (d): the big model run PRE_RUNS times on zeros once loa
 PRE_RUNS = 5
 PRE_RUN_CHECKED = 3
 PRE_RUN_MAX_S = 0.050  # one frame (the big model ran 41.6 ms a frame on average on 12/17 07:31, kova_readyslow_1217)
-# kova_carrotproc_1217 (K1-d): with the big model in its child process a pre-run is judged on the round trip this thread sees
-# ('round_trip': the frame copy, the signal, the child's run, the answer and this thread's wake-up); 'answer': until the child's
-# answer went (the same without this thread's wake-up - a frame after the hand-over is run by modeld's realtime thread); 'child':
-# the child's own run (what a frame takes in the child; the copy and the signal after the hand-over come on top).
-# KOVA: 가짜 입력 판정 시간 — 부모가 본 왕복(기본) / 자식 답이 나간 때까지 / 자식 안 실행
-PRE_RUN_TIMING = "round_trip"
+# kova_carrotproc_1217: with the big model in its child process a pre-run is judged on one of three times. 'child' (the default,
+# kova_carrotfinal_1218: janpoo 12/18 05:27:29 '다 하고' = the parent's ⑦ B): the child's own run, what a frame takes in the child
+# (the frame copy and the signal after the hand-over come on top, 0.2-0.6 ms on the worker); 'round_trip' (K1-d, the default before):
+# what this thread sees - the frame copy, the signal, the child's run, the answer and this thread's wake-up, which can wait for the
+# small model's frame in modeld (the GIL; a frame after the hand-over is run by modeld's realtime thread, no such wait); 'answer': until the
+# child's answer went (the round trip without this thread's wake-up). Without a child (BIG_PROCESS False) the round trip as before.
+# The pre-run line keeps all three (ms = the round trip, child_ms, answer_ms); judged names the one used when it is not the round trip.
+# KOVA: 가짜 입력 판정 시간 — 자식 안 실행(기본, ⑦ B) / 부모가 본 왕복(앞 기본) / 자식 답이 나간 때까지. 줄에는 셋 다.
+PRE_RUN_TIMING = "child"
 JOIN_SECONDS = 2.0  # the model curvature and acceleration joined over this (0: no join) / 이어 붙이는 초
 JOIN_ACCEL = True  # janpoo B (the parent 09:1x): the acceleration and shouldStop joined too / 목표 가속·정차 판단도 이어 붙임
 JOIN_ACCEL_DONE = 0.005  # m/s^2: the acceleration join ends once its part is under this after JOIN_SECONDS
@@ -302,7 +306,7 @@ class SmallFirst:
   def _pre_run(self, model) -> tuple[list[float], str | None]:
     """carrot (d): the big model's warmup (zeros in, the memory cleared after) PRE_RUNS times, each timed; one line."""
     seconds, error = [], None
-    child = hasattr(model, "kova_child")  # kova_carrotproc_1217: the round trip modeld sees is judged; the child's own run logged too
+    child = hasattr(model, "kova_child")  # kova_carrotproc_1217: the child's own run and its answer time too (PRE_RUN_TIMING judges)
     child_ms, answer_ms = [], []
     if child:
       from openpilot.kovapilot.models import big_model_proc
