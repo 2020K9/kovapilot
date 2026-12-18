@@ -21,6 +21,15 @@ from openpilot.kovapilot.lateral.lane_centering import model_key as lane_centeri
 from openpilot.kovapilot.vehicle.model_provenance import BIG, LOCAL, ModelProvenance
 from openpilot.selfdrive.modeld.helpers import BigModelMismatch, check_big_model_file, selected_big_sha
 
+
+def selected_target() -> str:
+  """KOVA kova_jetlink_1218: target of the selected big model ('jetson' for a JetLink model, else 'egpu')."""
+  try:
+    from openpilot.kovapilot.models.model_library import selected_target as target
+    return target()
+  except Exception:
+    return "egpu"
+
 # KOVA: our services modeld reads (the stock SubMaster list + these): selfdriveState (AutoLaneChange), radarTracks (the side lane
 # radar check), kovaNavigation (steering.auto_blinker)
 # KOVA kova_up10_1215 5부 B: + our selfdriveState fields (NavBlinker) and our monitoring off reason (AutoLaneChange)
@@ -41,12 +50,27 @@ class ModelChoice:
   def __init__(self, params, chestnut: bool, chestnut_compiled):
     self.provenance = ModelProvenance(params)
     self.big_sha = selected_big_sha()
+    self.big_target = selected_target()  # KOVA kova_jetlink_1218: 'jetson' for a JetLink model, else 'egpu'
+    self.jetson = self.big_target == "jetson" and bool(chestnut)
+    try:
+      params.put_bool("KovaJetlinkBig", self.jetson)  # selfdrived/hardwared treat a running Jetson big model as present
+    except Exception:
+      pass
     self.provenance.select(self.big_sha)
     if not chestnut:
       self.provenance.big_unavailable("not_detected" if chestnut_compiled() else "not_built")
     self.big_failure = "load_failed"
 
+  def big_factory(self, stock):
+    """KOVA kova_jetlink_1218: the big ModelState class to build (JetLinkModelState for a Jetson model)."""
+    if self.jetson:
+      from openpilot.kovapilot.models.jetlink_model import JetLinkModelState
+      return JetLinkModelState
+    return stock
+
   def wait_for_chestnut(self, wait_for_chestnut) -> None:
+    if self.jetson:
+      return  # the Jetson is not a chestnut USB device; the JetLink child waits for its own link
     try:
       wait_for_chestnut()
     except TimeoutError:

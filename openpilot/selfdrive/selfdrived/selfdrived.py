@@ -107,6 +107,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
     self.chestnut_loading = self.params.get_bool("ChestnutLoading")
     self.chestnut_active = self.params.get("ChestnutActive")
+    self.kova_jetlink_big = self.params.get_bool("KovaJetlinkBig")  # KOVA kova_jetlink_1218: a Jetson big model is present
     openpilot_enabled = self.params.get_bool("OpenpilotEnabledToggle")
 
     car_recognized = self.CP.brand != 'mock'
@@ -173,7 +174,8 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
       self.events.add(EventName.bigModelLoading)
 
     big_active = self.chestnut_active
-    chestnut_present = self.sm['deviceState'].chestnutPresent
+    # KOVA kova_jetlink_1218: a JetLink (Jetson) big model has no chestnut USB device; the modeld-chosen flag stands in
+    chestnut_present = self.sm['deviceState'].chestnutPresent or getattr(self, "kova_jetlink_big", False)
     model_unavailable = big_active is True and self.sm.seen['modelV2'] and not self.sm.alive['modelV2']
     big_failed = big_active is False or model_unavailable or (self.big_model_active and not chestnut_present)
     if big_failed and not self.big_model_failed:
@@ -565,6 +567,7 @@ class SelfdriveD(SelfdriveDAddon):  # KOVA: kovapilot/addon/selfdrived.py
     while not evt.is_set():
       self.chestnut_loading = self.params.get_bool("ChestnutLoading")
       self.chestnut_active = self.params.get("ChestnutActive")
+      self.kova_jetlink_big = self.params.get_bool("KovaJetlinkBig")  # KOVA kova_jetlink_1218
       self.is_metric = self.params.get_bool("IsMetric")
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")

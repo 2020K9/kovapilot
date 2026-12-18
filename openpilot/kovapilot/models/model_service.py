@@ -264,9 +264,11 @@ class ModelService:
       reasons.append("already_next")
     if entry["retired"]:
       reasons.append("retired")
-    if entry["target"] != "egpu":
+    if entry["target"] not in ("egpu", "jetson"):
       reasons.append("target_not_supported")
-    if entry["license"]["status"] != "known":
+    # KOVA kova_jetlink_1218: Jetson (JetLink) models are the user's own choice (the carrot models are third-party,
+    # license unknown); the official-only license gate stays for local eGPU/comma models.
+    if entry["license"]["status"] != "known" and entry["target"] != "jetson":
       reasons.append("license_unknown")
     runtime = entry["runtime"]["status"]
     if runtime == "mismatch":
@@ -275,7 +277,7 @@ class ModelService:
       reasons.append("runtime_unverified")
     if entry["warp"] != "same":
       reasons.append("warp_mismatch")
-    if entry["nav"]:
+    if entry["nav"] and entry["target"] != "jetson":
       reasons.append("nav_inputs_unsupported")
     if entry["target"] == "egpu" and not state["egpuSeen"]:
       reasons.append("egpu_not_seen")
@@ -310,7 +312,7 @@ class ModelService:
     active_sha = self._shown_sha(state)
     entry = self.catalog.by_sha.get(active_sha) if active_sha else None
     base = {"modelId": entry["modelId"] if entry else None, "displayName": entry["displayName"] if entry else None,
-            "target": "egpu", "sha256": active_sha, "state": "none", "evidence": "unknown", "loaded": None,
+            "target": entry["target"] if entry else "egpu", "sha256": active_sha, "state": "none", "evidence": "unknown", "loaded": None,
             "hashLink": {"kind": "none", "sourceSha256": None, "buildRecord": None}, "fallback": None, "runningSince": None}
     if obs.offroad:
       return base
@@ -333,7 +335,7 @@ class ModelService:
     if slot == "big":
       full = model.get("sha256Full")
       entry = self.catalog.by_sha.get(full) if full else None
-      base.update(target="egpu", sha256=full, modelId=entry["modelId"] if entry else None,
+      base.update(target=entry["target"] if entry else "egpu", sha256=full, modelId=entry["modelId"] if entry else None,
                   displayName=entry["displayName"] if entry else models["big"].get("displayName"),
                   hashLink={"kind": "same_file" if full else "none", "sourceSha256": full, "buildRecord": None})
       return base

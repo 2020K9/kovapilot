@@ -255,7 +255,9 @@ def main(demo=False):
   cloudlog.warning("modeld init")
 
   # a cable is a chestnut on its way, unless a USB host is on it
-  CHESTNUT = chestnut_compiled() and (chestnut_present() or (cable_connected() and not usb_host_connected()))
+  # KOVA kova_jetlink_1218: a selected Jetson (JetLink) model also uses the big-model path (no chestnut widget)
+  CHESTNUT = chestnut_compiled() and (chestnut_present() or (cable_connected() and not usb_host_connected())
+                                      or kova.selected_target() == "jetson")
   if CHESTNUT:
     from tinygrad.runtime.ops_amd import AMDDevice
     AMDDevice.wait_timeout_ms = 3000
@@ -305,7 +307,8 @@ def main(demo=False):
       try:
         kova_models.wait_for_chestnut(wait_for_chestnut)  # KOVA: a time out is egpu_absent in the record
         kova_models.check_big(modeld_pkl_path(True))  # KOVA kova_modelsel_impl_1202: the chosen model's sha256
-        m = small_first.big_model(ModelState, cam_w, cam_h)  # KOVA kova_carrotproc_1217: on, built and run in a child process
+        factory = kova_models.big_factory(ModelState) if hasattr(kova_models, "big_factory") else ModelState  # KOVA kova_jetlink_1218
+        m = small_first.big_model(factory, cam_w, cam_h)  # KOVA kova_carrotproc_1217: on, built and run in a child process
         m.warmup()
         # KOVA kova_bigmodelnan_1213: a copy of its memory on the eGPU for a held NaN frame, made here, off the frame loop;
         # never raises (None: a NaN frame switches as before) / 기억칸 여분 버퍼(eGPU 안), 못 만들면 지금처럼 바꿈

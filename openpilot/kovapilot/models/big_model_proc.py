@@ -291,6 +291,7 @@ class BigModelProxy:
     self.frame_copy_size = bp.fsz
     self.frames = np.ndarray((2, bp.fsz), dtype=np.uint8, buffer=bp.mm, offset=0)
     self.kova_nonfinite = None
+    self.kova_backend = info.get("backend", "egpu")  # KOVA kova_jetlink_1218: 'jetlink' has no AMD SMU to read
     self.kova_gpu = None  # modeld's ChestnutGpuState (SmallFirst.gpu_state): the eGPU metrics asked of the child for its sends
     self.kova_smu = None  # the child's last read {"metrics": {...}, "valid": bool}
     self.kova_rt = False
@@ -309,8 +310,8 @@ class BigModelProxy:
     for i, key in enumerate(self.vision_input_names):
       np.copyto(self.frames[i], np.frombuffer(bufs[key].data, dtype=np.uint8, count=self.frame_copy_size))
     gpu = self.kova_gpu
-    smu = after_enqueue is not None and gpu is not None and bool(getattr(gpu, "big", False)) and \
-      (getattr(gpu, "sends", 0) + 1) % SMU_EVERY == 1
+    smu = after_enqueue is not None and gpu is not None and self.kova_backend != "jetlink" and \
+      bool(getattr(gpu, "big", False)) and (getattr(gpu, "sends", 0) + 1) % SMU_EVERY == 1
     args = {"tf": {k: np.asarray(transforms[k], dtype=np.float32) for k in self.vision_input_names},
             "in": {k: np.array(v) for k, v in inputs.items()}, "smu": smu}
     wait = FIRST_FRAME_WAIT_S if self.kova_frames == 0 else FRAME_WAIT_S

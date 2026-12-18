@@ -126,7 +126,8 @@ class Worker:
       self.reply("LOADED", 0, "ERROR", time.monotonic() - t0, 0, {"error": text})
       return False
     info = {"vision_input_names": list(getattr(self.model, "vision_input_names", ("img", "big_img"))),
-            "output_slices": getattr(self.model, "output_slices", None), "rss_mb": _rss_mb()}
+            "output_slices": getattr(self.model, "output_slices", None), "rss_mb": _rss_mb(),
+            "backend": getattr(self.model, "kova_backend", "egpu")}  # KOVA kova_jetlink_1218
     load_s = time.monotonic() - t0
     _log("loaded", load_s=round(load_s, 2), rss_mb=info["rss_mb"])
     self.reply("LOADED", 0, "OK", load_s, 0, info)
@@ -301,6 +302,14 @@ def main(argv=None) -> int:
   except Exception as e:
     _log("died", reason=f"{type(e).__name__}: {e}", tb=traceback.format_exc(limit=8))
     return 2
+  finally:
+    # KOVA kova_jetlink_1218: close the model (a JetLink link unbinds its USB gadget) when the child stops
+    close = getattr(w.model, "close", None)
+    if callable(close):
+      try:
+        close()
+      except Exception:
+        pass
   return 0
 
 

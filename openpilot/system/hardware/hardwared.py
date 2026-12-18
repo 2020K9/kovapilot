@@ -315,6 +315,8 @@ def hardware_thread(end_event, hw_queue) -> None:
     msg.deviceState.screenBrightnessPercent = HARDWARE.get_screen_brightness()
 
     set_usb_state(msg.deviceState, last_hw_state.usb_state)
+    if params.get_bool("KovaJetlinkBig"):  # KOVA kova_jetlink_1218: Jetson big model counts as present for UI/controls
+      msg.deviceState.chestnutPresent = True
     chestnut.update(started_ts is None, last_hw_state.usb_state)
     chestnut_state = sm["chestnutState"]
     chestnut_valid = sm.alive["chestnutState"] and sm.valid["chestnutState"]

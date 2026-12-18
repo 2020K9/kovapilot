@@ -15,10 +15,10 @@ from urllib.parse import urlsplit
 
 CATALOG_PATH = Path(__file__).with_name("models_catalog.json")
 CATALOG_VERSION = 1
-TARGETS = ("egpu", "comma")
+TARGETS = ("egpu", "comma", "jetson")
 SOURCE_KINDS = ("builtin", "comma-lfs", "github-release", "third-party")
 LICENSE_STATES = ("known", "unknown")
-RUNTIME_STATES = ("builtin", "same_tinygrad", "mismatch", "unverified")
+RUNTIME_STATES = ("builtin", "same_tinygrad", "mismatch", "unverified", "jetlink")
 WARP_STATES = ("same", "mismatch")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODEL_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
@@ -83,7 +83,13 @@ def _valid_entry(entry) -> bool:
   runtime = entry.get("runtime")
   if not isinstance(runtime, dict) or runtime.get("status") not in RUNTIME_STATES:
     return False
-  return entry.get("warp") in WARP_STATES
+  if entry.get("warp") not in WARP_STATES:
+    return False
+  if "spec" in entry and (not isinstance(entry["spec"], str) or entry["spec"] != Path(entry["spec"]).name or not entry["spec"].endswith(".json")):
+    return False
+  if entry["target"] == "jetson" and not isinstance(entry.get("spec"), str):
+    return False
+  return True
 
 
 def parse_catalog(document) -> Catalog:

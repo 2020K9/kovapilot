@@ -47,3 +47,14 @@ openpilot/kovapilot/
 `cereal`은 현재 메인 저장소의 `openpilot/cereal/`에 있으며 새 메시지가 꼭 필요한 경우에만 변경한다. safety 또는 실제 조향·가감속 명령 생성 변경은 별도 안전 설계와 검증 없이는 허용하지 않는다.
 
 2026-11-23 기준 기반 commit은 `af90646a4a02a93ab48d34a3fc017a9414ac79b9`이다. 이 commit의 공식 차량 목록과 `opendbc_repo` Hyundai 플랫폼에는 IONIQ 9 항목이 없으므로 현재 공식 지원 차량으로 가정하지 않는다. 반면 chestnut 탐지와 big-model 실행 경로는 `openpilot/common/hardware/usb.py`, `openpilot/selfdrive/modeld/helpers.py`, `modeld.py`에 존재한다. 차량 지원과 하드웨어 실행 검증은 서로 별개다.
+
+## Jetson (JetLink) big model (kova_jetlink_1218)
+
+- `openpilot/kovapilot/models/jetlink_client.py`: JetLink protocol v2 client, stateful/navigation model spec and the
+  compact `carrot_nav_u8_v1` map codec, over the vendored `third_party/jetlink/{protocol.py, transport/}` (same bytes
+  as `2020K9/carrotpilot`).
+- `openpilot/kovapilot/models/jetlink_model.py`: `JetLinkModelState`, the big-model factory used through
+  `big_model_worker --factory`; local QCOM warp + JetLink link.
+- `openpilot/kovapilot/models/jetlink_gadget.sh|py`: USB gadget setup (carrot-jetlink compatible descriptors).
+- `openpilot/selfdrive/modeld/modeld.py` + `kovapilot/addon/modeld.py`: `ModelChoice.big_factory` / `KovaJetlinkBig`.
+- `openpilot/selfdrive/selfdrived/selfdrived.py` + `system/hardware/hardwared.py`: a Jetson big model counts as present.

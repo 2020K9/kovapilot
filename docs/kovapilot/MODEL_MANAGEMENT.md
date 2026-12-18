@@ -106,3 +106,47 @@ read: the time of each step) before `hold_ms`.
 세기·되돌리기 프로그램도 그 장에서 처음 돌았다. 이제 세 세기와 되돌리기를 큐에 잇달아 넣고 한 번에 읽으며(저장본 만들 때 짠
 복사), 모든 프로그램은 켤 때 한 번 미리 돈다. 규칙 ⓐ~ⓔ·60초·되돌리기는 그대로. 글에 `reads`(검사 중 읽기 횟수)·`t_ms`(count·
 restore·recheck·read 단계별 ms)가 `hold_ms` 앞에 붙는다.
+
+## Jetson (JetLink) models / 젯슨(JetLink) 신모델 4종 (kova_jetlink_1218, 2단계)
+
+The big model can also run on an NVIDIA Jetson through the `carrot-jetlink` service already installed there. Four models
+are listed in `openpilot/kovapilot/models/models_catalog.json` with `target: "jetson"` and `runtime.status: "jetlink"`:
+
+| modelId | name | sha256 | size | nav | source |
+|---|---|---|---|---|---|
+| `n16-kr-v9-2cfe2d78` | N16 KR v9 (T6w5) | `2cfe2d78…f219a` | 817,151,022 | yes | `2020K9/carrotpilot` release `n16-kr-v9` |
+| `ls2-nav-v2-a0-27760d1f` | LS2 Nav v2 A0 | `27760d1f…cc9f7` | 793,583,033 | yes | `2020K9/carrotpilot` release `ls2-nav-v2-a0` |
+| `springbok-833d8f96` | Springbok | `833d8f96…b6432` | 766,137,036 | no | `2020K9/carrotpilot` release `k9-springbok-833d8f965c5db6dc` |
+| `scarab-962396e7` | Scarab v1.0 | `962396e7…b3548` | 69,699,272 | no | commaai/openpilot `8773a6b3` ONNX |
+
+Each entry names its pinned graph contract in `openpilot/kovapilot/models/jetlink_specs/` (same JSON as
+`2020K9/carrotpilot` `rust/crates/jetlink/data/`). The official eGPU entries (`springbock-165e00a3`,
+`light-speed-2-b4dead3e`, `n16-nav-52205044`) and their rules are unchanged; the `license_unknown` and
+`nav_inputs_unsupported` gates apply to eGPU/comma targets only, so the Jetson models (the first two have unknown
+third-party license, the first two are navigation graphs) can be selected on `/v1/models` and kovaweb.
+
+Selecting works like any other model: download and sha256 verification into `<kova_models>/<sha256>/big_driving_tinygrad.pkl`
+(the library's blob file name, holding the ONNX bytes for a jetson target), next-ignition swap in `active.json`, the same
+10-minute first-drive check and revert.
+
+`openpilot/kovapilot/models/jetlink_model.py` is the big-model factory (`JetLinkModelState`) that modeld passes to the
+existing big-model child (`big_model_worker --factory openpilot.kovapilot.models.jetlink_model:JetLinkModelState`).
+`ModelChoice.big_factory` chooses it when `active.json` names a `jetson` model, and sets `KovaJetlinkBig`; selfdrived
+and hardwared treat that flag as a present chestnut for the big-model-active checks and UI. On each frame the child warps
+the two cameras with the local model's QCOM warp (`driving_warp_<w>x<h>_tinygrad.pkl`, output (2,6,128,256) uint8),
+packs desire/traffic_convention/action_t (exactly like carrot-jetlink's `stateful_v2`), and talks JetLink protocol v2 over
+the USB gadget (`jetlink_gadget.sh`, endpoints `ffs.carrot_jetlink`, VID:PID 0x1209:0x0001, the same descriptors carrot
+uses): HELLO (protocol 2, `stateful_v2`, `carrot_nav_u8_v1`), ENGINE_REQ (uploads the ONNX in 4 MiB chunks when the
+Jetson cache lacks it and waits for ready), INFER_REQ/INFER_RESP. The first frame after warmup and each warmup send
+`RESET_QUEUES`, because the server keeps the stateful queues on its side. The pinned spec returned by the Jetson must
+equal the catalog spec byte-for-byte. Non-finite outputs switch to the small model as before (there is no eGPU memory
+backup to roll back).
+
+Navigation graphs (`nav_map` 1x1x256x256 and 47 guidance floats) have no source in kovapilot yet: the child fills them
+with zeros and sends the map in the negotiated `carrot_nav_u8_v1` compact form (or raw float32 when values are not exact
+integers). If a caller passes `nav_map`/`navigation` in the model inputs they are used and validated.
+
+젯슨의 carrot-jetlink 서비스와 프로토콜 2로 말하는 큰 모델 공장. /v1/models에서 젯슨 4종을 고르면 ONNX를 받아 검증하고
+다음 시동에 `active.json`으로 바꾸며, modeld는 기존 큰 모델 자식 프로세스를 `JetLinkModelState`로 띄운다. 카메라 워프는
+로컬 모델의 QCOM 워프를 쓰고, 상태유지 `stateful_v2` 입력과 `carrot_nav_u8_v1` 압축 지도를 보낸다. 내비 입력은 아직
+0으로 채운다. 출력 NaN은 기존처럼 작은 모델로 전환한다(eGPU 기억칸 백업 없음).

@@ -119,6 +119,19 @@ def selected_big_model(bundled: Path, root: Path | None = None) -> tuple[Path, s
   return model_path(root, active["sha256"]), active["sha256"]
 
 
+def selected_target(root: Path | None = None) -> str:
+  """The target of the model active.json names ('egpu' for the bundled one or an unlisted file). Never raises."""
+  try:
+    active = read_active(root)
+    if active is None:
+      return "egpu"
+    from openpilot.kovapilot.models.catalog import load_catalog
+    entry = load_catalog().by_sha.get(active["sha256"])
+    return entry["target"] if entry is not None else "egpu"
+  except Exception:
+    return "egpu"
+
+
 def runtime_mismatch(sha256: str) -> bool:
   """The shipped model list (models_catalog.json) has this model for another tinygrad (runtime status 'mismatch'). Never raises."""
   try:

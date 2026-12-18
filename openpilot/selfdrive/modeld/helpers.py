@@ -83,5 +83,14 @@ def chestnut_compiled() -> bool:
     return False
   path = modeld_pkl_path(chestnut=True)
   # the big model is only built for releases, in a dev checkout it's a git LFS pointer
-  return path.is_file() and path.stat().st_size > 1024 and all(
-    (MODELS_DIR / f'big_driving_warp_{size}_tinygrad.pkl').is_file() for size in ('1344x760', '1928x1208'))
+  if not (path.is_file() and path.stat().st_size > 1024):
+    return False
+  # KOVA kova_jetlink_1218: a Jetson (JetLink) model runs on the Jetson with the local model's QCOM warp;
+  # the eGPU big warp pickles are not needed for it.
+  try:
+    from openpilot.kovapilot.models.model_library import selected_target
+    if selected_target() == "jetson":
+      return True
+  except Exception:
+    pass
+  return all((MODELS_DIR / f'big_driving_warp_{size}_tinygrad.pkl').is_file() for size in ('1344x760', '1928x1208'))

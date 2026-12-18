@@ -205,7 +205,7 @@ def _catalog_entry(source: str, sha256: str) -> dict[str, Any] | None:
     entry = load_catalog().by_sha.get(sha256)
   except Exception:
     return None
-  if entry is None or entry["target"] != "egpu":
+  if entry is None or entry["target"] not in ("egpu", "jetson"):  # KOVA kova_jetlink_1218: Jetson big models are named too
     return None
   evidence = entry.get("evidence") or {}
   return {"displayName": entry["displayName"], "modelId": entry.get("checkpoint"), "source": EGPU_RELEASE,

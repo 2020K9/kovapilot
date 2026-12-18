@@ -107,6 +107,8 @@ class SelfdriveDAddon:
   # KOVA: 작은 모델 먼저 스위치(시작 때 한 번) · 그 작은 모델이 도는 것을 봤나
   small_first_on = False
   small_first_running = False
+  # KOVA kova_jetlink_1218: modeld chose a Jetson (JetLink) big model this start (KovaJetlinkBig param)
+  kova_jetlink_big = False
 
   def _kova_init(self) -> None:
     """Right after the stock StateMachine (as these were in SelfdriveD.__init__)."""
