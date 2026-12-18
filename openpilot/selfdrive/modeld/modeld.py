@@ -299,7 +299,9 @@ def main(demo=False):
   # KOVA kova_smallfirst_1217 (janpoo 12/17 08:08:24 D1, 09:17:12 'B'): the switch (labs, read once, here) with an eGPU runs the small
   # model first and the big one goes on loading behind; the frame loop hands over at a standstill or with nothing engaged, the
   # model's action joined over 2 s (kovapilot/models/small_first.py). Off: as before. KOVA: 켜면 작은 모델 먼저 → 큰 모델은 뒤에서, 끄면 그대로.
-  small_first = kova_small_first.SmallFirst.from_params(params, CHESTNUT, kova_models, LONG_SMOOTH_SECONDS, BIG_MODEL_TIMEOUT)
+  # KOVA kova_jetlink_1218: a Jetson engine upload/build on its first load gets 300 s instead of 60 s
+  small_first = kova_small_first.SmallFirst.from_params(params, CHESTNUT, kova_models, LONG_SMOOTH_SECONDS,
+                                                      300 if getattr(kova_models, "jetson", False) else BIG_MODEL_TIMEOUT)
   if CHESTNUT:
     big_model = None
     def load_big():
