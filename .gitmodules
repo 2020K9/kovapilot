@@ -3,7 +3,7 @@
   url = https://github.com/janpoo6427/kovapilot-panda.git
 [submodule "opendbc"]
   path = opendbc_repo
-  url = https://github.com/janpoo6427/kovapilot-opendbc.git
+  url = https://github.com/2020K9/kovapilot-opendbc.git
 [submodule "msgq"]
   path = msgq_repo
   url = ../../commaai/msgq.git
